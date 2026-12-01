@@ -2,7 +2,7 @@ import json
 import time
 import unittest
 
-from tests.helpers import SALT, SENTINEL, SOCKET, FakeClock, FakeProgramServer, RecordingSender, make_transport, scope, short_tmpdir
+from tests.helpers import SALT, SENTINEL, SOCKET, FakeClock, FakeProgramServer, RecordingSender, clear_kinds, make_transport, scope, short_tmpdir
 
 from tern_sidepulse.reducer import Row
 from tern_sidepulse.transport import ACTIVE_REFRESH_SECONDS, MAX_ROWS, SEND_TIMEOUT_SECONDS, TICK_BUDGET_SECONDS, SidePulseTransport, ScopeLedger, exchange
@@ -130,6 +130,79 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(len(sender.shown()), MAX_ROWS)
         self.assertEqual(sum(state == "working" for state, _ in sender.shown().values()), 8)
         self.assertEqual(t.to_dict()["rows_capped"], 8)
+
+
+class SessionClosedTest(unittest.TestCase):
+    def test_an_ended_session_is_cleared_with_session_closed_once(self):
+        t, sender, _, _ = fresh()
+        t.publish([Row("local", "1", "working", "Ending"), Row("local", "2", "idle_ready", None)])
+        t.tick()
+        t.publish([Row("local", "2", "idle_ready", None)], closed={("local", "1")})
+        t.tick()
+        clear = sender.reports[-1]
+        self.assertEqual(set(clear), {"v", "type", "scope", "status", "context", "request_id"})
+        self.assertEqual((clear["scope"], clear["status"], clear["context"]), (scope(1), {"state": "clear"}, {"event_name": "SessionClosed"}))
+        self.assertEqual(ScopeLedger(t.ledger.path).scopes, {scope(2)})
+        self.assertEqual(t.to_dict()["session_closed"], 1)
+        t.withdraw()
+        t.tick(immediate=True)
+        clears = [(report["scope"], report.get("context")) for report in sender.reports if report["status"]["state"] == "clear"]
+        self.assertEqual(clears, [(scope(1), {"event_name": "SessionClosed"}), (scope(2), None)], "a later bare clear would delete SidePulse's recent entry")
+
+    def test_a_row_still_present_never_gets_session_closed_even_past_the_cap(self):
+        t, sender, _, _ = fresh(max_rows=1)
+        t.publish([Row("local", "2", "idle_ready", None)])
+        t.tick()
+        t.publish([Row("local", "1", "working", None), Row("local", "2", "idle_ready", None)], closed={("local", "1"), ("local", "2")})
+        t.tick()
+        self.assertEqual(sender.states(), ["idle", "clear", "working"])
+        self.assertEqual(clear_kinds(sender.reports), [None], "row 2 is still a session, only past the cap")
+
+    def test_the_clear_kind_is_fixed_when_first_marked_and_retries_reuse_its_id(self):
+        for first, then, kind in (({("local", "1")}, set(), "SessionClosed"), (set(), {("local", "1")}, None)):
+            with self.subTest(kind=kind):
+                t, sender, clock, _ = fresh()
+                t.publish([Row("local", "1", "working", None)])
+                t.tick()
+                sender.down()
+                t.publish((), closed=first)
+                t.tick()
+                request_id = t.entries[scope(1)].request_id
+                t.publish((), closed=then)
+                self.assertEqual(t.entries[scope(1)].request_id, request_id)
+                sender.up()
+                clock.advance(30)
+                t.tick()
+                self.assertEqual(clear_kinds(sender.reports), [kind])
+                self.assertEqual(sender.reports[-1]["request_id"], request_id)
+
+    def test_a_session_back_in_the_same_pane_later_leaves_with_a_bare_clear(self):
+        t, sender, _, _ = fresh()
+        t.publish([Row("local", "1", "working", None)])
+        t.tick()
+        t.publish((), closed={("local", "1")})
+        t.tick()
+        t.publish([Row("local", "1", "working", None)])
+        t.tick()
+        t.publish(())
+        t.tick()
+        self.assertEqual(sender.states(), ["working", "clear", "working", "clear"])
+        self.assertEqual(clear_kinds(sender.reports), ["SessionClosed", None])
+
+    def test_inherited_scopes_and_withdraw_stay_bare(self):
+        old, sender, clock, _ = fresh()
+        old.publish([Row("local", "1", "working", None), Row("local", "2", "working", None)])
+        old.tick()
+        t = make_transport(sender, clock, inherit_grace=15.0)
+        t.publish((), closed={("local", "1")})
+        clock.advance(15.1)
+        t.tick()
+        self.assertEqual(clear_kinds(sender.reports), [None, None], "a predecessor's rows are not this coordinator's to call ended")
+        t.publish([Row("local", "3", "working", None)])
+        t.tick()
+        t.withdraw()
+        t.tick(immediate=True)
+        self.assertEqual(clear_kinds(sender.reports), [None, None, None])
 
 
 class DeliveryTest(unittest.TestCase):

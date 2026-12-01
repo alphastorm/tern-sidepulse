@@ -61,7 +61,7 @@ class PrivacyAssertions(unittest.TestCase):
             with self.subTest(state=report["status"]["state"]):
                 without_title = dict(report)
                 if report["status"]["state"] == "clear":
-                    self.assertNotIn("context", report)
+                    self.assertIn(report.get("context", {}), ({}, {"event_name": "SessionClosed"}), "a clear carries at most that its session ended")
                 else:
                     context = dict(report["context"])
                     self.assertEqual(context.pop("title"), SENTINEL if labels else "")
@@ -114,6 +114,14 @@ class PrivacyTest(PrivacyAssertions):
         self.assertEqual(sender.shown(), {scope(SENTINEL_PANE, SENTINEL_HOST): ("working", "OMP in Tern")})
         self.assert_reports_private(sender.reports, labels=False)
         self.assert_private(sender.reports, c.status(), logs, c.transport.ledger.path.read_text())
+
+    def test_session_closed_clear_carries_only_the_event_name(self):
+        c, _, sender, logs, _ = make_coordinator()
+        gen, epoch = activate(c, [private_observation("working")])
+        self.assertTrue(snapshot(c, gen, epoch, 2, [{"pane": SENTINEL_PANE, "state": "exited", "host": SENTINEL_HOST}])["ok"])
+        self.assertEqual(sender.reports[-1]["context"], {"event_name": "SessionClosed"})
+        self.assert_reports_private(sender.reports)
+        self.assert_private(c.status(), logs, c.transport.ledger.path.read_text())
 
     def test_program_reports_carry_labels_only_in_context_title(self):
         c, _, sender, _, _ = make_coordinator()

@@ -19,7 +19,10 @@ MODES = tuple(MODE_PRIORITY)
 STATE_WORKING = "working"
 STATE_WAITING = "waiting_input"
 STATE_IDLE = "idle"
-WITHDRAWN_STATES = frozenset({"exited", "closed", "unknown"})
+# The session itself ended (its program exited, its block closed, or OMP left a pane that stays open): a window
+# reports such a pane for a short while, so its row leaves with a SessionClosed clear. ``unknown`` only withdraws.
+ENDED_STATES = frozenset({"exited", "closed"})
+WITHDRAWN_STATES = ENDED_STATES | {"unknown"}
 KNOWN_STATES = frozenset({STATE_WORKING, STATE_WAITING, STATE_IDLE}) | WITHDRAWN_STATES
 
 NOTICE_DONE = "done"

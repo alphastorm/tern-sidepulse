@@ -11,7 +11,7 @@ behavior claims are backed by evidence, privacy boundaries stay intact, and the 
   standard library only (compatible with Python 3.10+, so do not import `tomllib`). Nothing is installed with `pip`,
   and the repository uses no Node or Bun dependencies.
 - **`luau-lsp` 1.70.1 and `luau` 0.745**: `luau-lsp` analyzes `window.luau` against `types/tern.d.luau` (the
-  `tern plugin types` output from Tern 0.9.12; release archives at
+  `tern plugin types` output from Tern 0.9.40; release archives at
   [JohnnyMorganz/luau-lsp v1.70.1](https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.70.1)), and `luau` runs
   `window.luau` headlessly in `tests/test_luau_harness.py` (release archives at
   [luau-lang/luau 0.745](https://github.com/luau-lang/luau/releases/tag/0.745), as in
@@ -34,10 +34,12 @@ python3 -B -m unittest discover -s tests -t . -v   # -B keeps bytecode out of a 
 luau-lsp analyze --definitions=types/tern.d.luau window.luau
 ```
 
-Set `SIDEPULSE_SRC=<sidepulse checkout>/src` to run the optional SidePulse contract test
-(`SIDEPULSE_SRC=<sidepulse checkout>/src python3 -m unittest tests.test_sidepulse_contract`, skipped without it; CI
-runs it against `inteliwear/sidepulse` at `ad4a5217` with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1`), and set
-`TERN_SIDEPULSE_SLOW_TESTS=1` to include the 20 s default-limits timing test in `tests/test_e2e.py`.
+The SidePulse contract test (`python3 -B -m unittest tests.test_sidepulse_contract`) drives SidePulse's own
+program-status server from the installed SidePulse (`~/.local/share/sidepulse/venv`) or from a checkout named by
+`SIDEPULSE_SRC=<sidepulse checkout>/src`, and skips when neither is available. CI runs it against
+`inteliwear/sidepulse` at `ad4a5217` (the oldest supported build, the #72 merge) and at `4ebe1a38` (the latest
+exercised) with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1`. Set `TERN_SIDEPULSE_SLOW_TESTS=1` to include the 20 s
+default-limits timing test in `tests/test_e2e.py`.
 
 ## Working with a linked checkout
 
@@ -67,7 +69,8 @@ runs it against `inteliwear/sidepulse` at `ad4a5217` with `TERN_SIDEPULSE_REQUIR
    and the plugin never reads working directories (`cwd`), model names, commands, prompts, assistant text, tool
    arguments, or transcript paths. By default, sanitized labels are sent only to SidePulse in `program_status` reports
    (`context.title`), and setting `"labels": false` in `<plugin data dir>/config.json` sends `"title": ""` and
-   `"display_name": "OMP in Tern"` instead. Host keys never appear outside coordinator memory, and pane ids and host
+   `"display_name": "OMP in Tern"` instead. A clear carries no context, or only `context.event_name` (`SessionClosed`)
+   for a session that ended. Host keys never appear outside coordinator memory, and pane ids and host
    keys never leave the Mac: SidePulse scopes (`tern-sidepulse-<24 hex>`), `context.session_id`, and the write-ahead
    scope ledger (`program-scopes.json`) hold only salted `sha256(install_id NUL host NUL pane)[:24]` hashes (`install_id`
    from `identity.json`; local `status` and `doctor.json` list pane ids of active outcome notices). Labels and host keys never appear in

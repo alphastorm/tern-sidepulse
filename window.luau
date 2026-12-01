@@ -6,14 +6,18 @@
 -- it to the Python helper, which forwards it to the one local coordinator that talks to SidePulse.
 -- From agent rows it reads only pane, state, kind, program, host and alive. Labels come only from
 -- pane titles and user-given tab names, never cwd, model or messages. No title-event subscription:
--- labels refresh within one 5 s pass. It never submits prompts, approves anything, reads transcripts
--- or changes layouts; it keeps only plain data between callbacks, never a `cx`, a row or timer handle.
+-- labels refresh within one 5 s pass. A session that ends (its program exits, its block closes, or
+-- OMP leaves a pane that stays open) is reported for 15 s as an `exited` observation, so its row
+-- leaves SidePulse as a closed session. It never submits prompts, approves anything, reads
+-- transcripts or changes layouts; it keeps only plain data between callbacks, never a `cx`, a row or
+-- timer handle.
 
-local VERSION = "0.2.0"
+local VERSION = "0.3.0"
 local DATA = tern.plugin.data
 local BRIDGE = tern.plugin.dir .. "/bridge.py"
 local COALESCE_MS = 75
 local RECON_MS = 5000
+local EXIT_REPORT_MS = 15000 -- how long an ended session is reported: three passes of every window
 local HELPER_TIMEOUT_MS = 4000
 local MAX_OBSERVATIONS = 512
 local MAX_LABEL_BYTES = 256
@@ -67,7 +71,8 @@ local S = {
 	fence_errors = 0, -- consecutive fence rejections; three in a row back off instead of re-registering at once
 	retry_at = 0,
 	failing = false,
-	omp = {} :: { [number]: boolean }, -- last successful classification per pane; refreshed every pass
+	omp = {} :: { [number]: string }, -- host key of each pane's last successful OMP classification; refreshed every pass
+	exits = {} :: { [number]: { host: string, at: number } }, -- OMP sessions that ended, by pane
 	notices = {} :: { [number]: { id: string, kind: string, at: number } },
 	notice_seq = 0,
 	diag = {} :: { [string]: number }, -- classification counts of the latest enumeration pass
@@ -84,6 +89,16 @@ end
 
 local function tally(key: string)
 	S.stats[key] = (S.stats[key] or 0) + 1
+end
+
+-- Evidence that a pane's OMP session ended (its program exited or its block closed). Only a pane
+-- classified as OMP counts, with the host key of that classification: the pane may already have
+-- left its host's pane list.
+local function mark_exit(pane: number)
+	local host = S.omp[pane]
+	if host ~= nil then
+		S.exits[pane] = { host = host, at = now_ms() }
+	end
 end
 
 local function diag_report(): { [string]: number }
@@ -266,6 +281,7 @@ local function enumerate(cx: WindowCx): (string, { any })
 	end
 
 	local host_state: { [number]: string } = {}
+	local connected: { [string]: boolean } = {}
 	local host_keys: { [number]: string } = {}
 	local pane_host: { [number]: number } = {}
 	local only_host: number? = nil
@@ -276,6 +292,9 @@ local function enumerate(cx: WindowCx): (string, { any })
 			host_count += 1
 			host_state[id] = str(host.state) or "unknown"
 			host_keys[id] = host_key(host, id)
+			if host_state[id] == "connected" then
+				connected[host_keys[id]] = true
+			end
 			if type(host.panes) == "table" then
 				for _, pane in ipairs(host.panes) do
 					local pid = num(pane)
@@ -294,6 +313,7 @@ local function enumerate(cx: WindowCx): (string, { any })
 	end
 
 	local seen: { [number]: boolean } = {}
+	local live: { [number]: boolean } = {}
 	local observations = {}
 	for _, row in ipairs(agents :: { any }) do
 		local pane = num(row.pane)
@@ -318,6 +338,7 @@ local function enumerate(cx: WindowCx): (string, { any })
 			end
 			if state == "exited" or state == "closed" then
 				count("exited")
+				mark_exit(pane)
 				S.omp[pane] = nil
 				S.notices[pane] = nil
 			else
@@ -332,15 +353,18 @@ local function enumerate(cx: WindowCx): (string, { any })
 					-- Re-read the role every pass (0.01–0.1 ms per pane): a pane that stops being an OMP
 					-- session without an invalidating event drops out at the next reconciliation. The
 					-- cached answer only bridges a query that fails outright.
+					local key = host_keys[host]
 					local ok_surface, tree = pcall(function()
 						return cx.session:surface(pane, SURFACE_OPTS)
 					end)
 					if ok_surface then
 						if type(tree) == "table" and type(tree.surface) == "table" and tree.surface.role == "omp.session" then
-							S.omp[pane] = true
+							S.omp[pane] = key
 						else
 							S.omp[pane] = nil
 						end
+					elseif S.omp[pane] ~= nil then
+						S.omp[pane] = key
 					end
 					if not S.omp[pane] then
 						count("unclassified")
@@ -361,7 +385,8 @@ local function enumerate(cx: WindowCx): (string, { any })
 								sent_notice = { id = notice.id, kind = notice.kind }
 							end
 						end
-						table.insert(observations, { pane = pane, state = state, notice = sent_notice, host = host_keys[host] })
+						table.insert(observations, { pane = pane, state = state, notice = sent_notice, host = key })
+						live[pane] = true
 					end
 				end
 			end
@@ -369,6 +394,13 @@ local function enumerate(cx: WindowCx): (string, { any })
 	end
 	for pane in pairs(S.omp) do
 		if not seen[pane] then
+			-- The agent left a pane that is still open on a connected host (OMP typed into a shell
+			-- exited back to it; Tern sends no event for that): its session ended. A pane that left
+			-- with its host, or that is gone itself, is only gone.
+			local host = pane_host[pane]
+			if host ~= nil and host_state[host] == "connected" then
+				mark_exit(pane)
+			end
 			S.omp[pane] = nil
 		end
 	end
@@ -391,6 +423,17 @@ local function enumerate(cx: WindowCx): (string, { any })
 			else
 				count("label_none")
 			end
+		end
+	end
+	-- Ended sessions go after every live observation (the coordinator keeps the first per row key),
+	-- never for a pane observed live in this pass, and only while their host is connected: a host that
+	-- disconnects or is forgotten takes its panes with a plain clear.
+	local now = now_ms()
+	for pane, exit in pairs(S.exits) do
+		if now - exit.at > EXIT_REPORT_MS then
+			S.exits[pane] = nil
+		elseif not live[pane] and connected[exit.host] and #observations < MAX_OBSERVATIONS then
+			table.insert(observations, { pane = pane, state = "exited", host = exit.host })
 		end
 	end
 	return "complete", tern.json.array(observations)
@@ -650,6 +693,11 @@ tern.on("agent_state", function(ev, _cx)
 	if pane ~= nil then
 		if ev.old == nil then
 			S.omp[pane] = nil -- a new agent: classify again
+			S.exits[pane] = nil
+		elseif ev.old == "exited" and ev.new ~= "exited" then
+			S.exits[pane] = nil -- the agent started again in place
+		elseif ev.new == "exited" then
+			mark_exit(pane)
 		end
 		if ev.new == "working" or ev.new == "waiting_input" then
 			S.notices[pane] = nil
@@ -665,6 +713,9 @@ tern.on("agent_finished", function(ev, _cx)
 			S.notice_seq += 1
 			S.notices[pane] = { id = tostring(S.notice_seq), kind = ev.result, at = now_ms() }
 		else
+			if ev.result == "exited" or ev.result == "closed" then
+				mark_exit(pane)
+			end
 			S.notices[pane] = nil
 			S.omp[pane] = nil
 		end
@@ -675,6 +726,7 @@ end)
 tern.on("pane_closed", function(ev, _cx)
 	local pane = num(ev.pane)
 	if pane ~= nil then
+		mark_exit(pane)
 		S.notices[pane] = nil
 		S.omp[pane] = nil
 	end

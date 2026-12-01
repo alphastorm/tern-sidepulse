@@ -121,11 +121,11 @@
           <span class="program">Idle Pulse</span>
         </div>
         <span class="status"><code>idle_ready</code></span>
-        <p class="condition">Session open at the prompt <span class="note">(cleared when the pane or window closes)</span></p>
+        <p class="condition">Session open at the prompt <span class="note">(when the session ends, the row moves to SidePulse's recent sessions)</span></p>
       </li>
     </ul>
 
-    <p class="small measure">Closing a pane, losing a host connection, disabling the plugin, or closing the last window clears the row within about 20 s. Multiple Tern windows viewing the same session deduplicate into one row on SidePulse (up to 32 rows, most urgent first).</p>
+    <p class="small measure">When an OMP session ends (OMP exits, its block or tab closes, or OMP leaves a pane that stays open), its row moves to SidePulse's recent sessions. Losing a host connection, disabling the plugin, or closing the last window clears the row within about 20 s. Multiple Tern windows viewing the same session deduplicate into one row on SidePulse (up to 32 rows, most urgent first).</p>
   </div>
 </section>
 
@@ -245,9 +245,9 @@ tern plugin reload tern-sidepulse</code></pre></div>
       <p>The compatibility record names the exact versions and observations. Untested lifecycle cases stay explicit.</p>
     </div>
     <ul class="evidence">
-      <li><span class="k">Exercised</span><span class="v">Tern 0.9.16 (<code>41a10a5</code>) · OMP 18.18.7</span><span class="s">SidePulse revision <code>ad4a5217</code> (<code>0.2.4.dev36+gad4a5217f</code>, the <code>inteliwear/sidepulse#72</code> merge) on macOS 27.2.1 (Apple Silicon): live rows, unlink clear, the 0.1.0-to-0.2.0 coordinator hand-off and a coordinator crash. The 78 s sleep/wake, full Tern quit and relaunch, and remote disconnect/reconnect checks ran with <code>tern-sidepulse</code> 0.1.0 on Tern 0.9.12 against SidePulse <code>ffb1d3c2</code>, including a remote Mac Studio over Tern remoting.</span></li>
-      <li><span class="k">Automated</span><span class="v">Unit, transport, and integration suite on Python 3.10 and 3.13 in CI</span><span class="s">Plus <code>luau-lsp</code> analysis, the headless Luau 0.745 harness for <code>window.luau</code>, and the SidePulse <code>ad4a5217</code> contract test.</span></li>
-      <li><span class="k">Not yet exercised</span><span class="v">A remote host that stays listed but drops to a non-connected state</span><span class="s">And the two-window close-one case with OMP sessions in both windows.</span></li>
+      <li><span class="k">Exercised</span><span class="v">Tern 0.9.40 (<code>86df9c9</code>) · OMP 19.4.0</span><span class="s">SidePulse revision <code>4ebe1a38</code> (<code>0.2.4.dev109+g4ebe1a384</code>) on macOS 27.2.1 (Apple Silicon): ended sessions moving to recent sessions (exit, kept-open block, OMP typed into a shell, a tab closed from the UI), bare clears for <code>tern close</code> and unlink. The 0.2.0 checks (live rows, the 0.1.0-to-0.2.0 coordinator hand-off and a coordinator crash) ran on Tern 0.9.16 and OMP 18.18.7 against <code>ad4a5217</code>, the <code>inteliwear/sidepulse#72</code> merge and the oldest supported build; the 78 s sleep/wake, full Tern quit and relaunch, and remote disconnect/reconnect checks ran with <code>tern-sidepulse</code> 0.1.0 on Tern 0.9.12 against SidePulse <code>ffb1d3c2</code>, including a remote Mac Studio over Tern remoting.</span></li>
+      <li><span class="k">Automated</span><span class="v">Unit, transport, and integration suite on Python 3.10 and 3.13 in CI</span><span class="s">Plus <code>luau-lsp</code> analysis, the headless Luau 0.745 harness for <code>window.luau</code>, and the SidePulse contract test at <code>ad4a5217</code> and <code>4ebe1a38</code>.</span></li>
+      <li><span class="k">Not yet exercised</span><span class="v">A remote host that stays listed but drops to a non-connected state</span><span class="s">And two windows showing the same OMP sessions when one closes or the session ends.</span></li>
     </ul>
     <p class="small section-note">Timings come from socket and state-file records; an accepted report is not an LED check. Read the <a href="https://github.com/alphastorm/tern-sidepulse/blob/main/docs/compatibility.md">compatibility and contract probe</a>.</p>
   </div>
