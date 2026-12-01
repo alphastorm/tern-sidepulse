@@ -129,7 +129,7 @@ Run with the versions in the table above. A side-by-side copy (`tern-sidepulse-d
 | `tern close BLOCK` on a running OMP block (three runs) | No window event; the pane left `cx.agents:list()` and its host's `panes` together; a bare `clear`, nothing under recent sessions |
 | Unlinking the copy | Its window lease expired 15 s after the last snapshot; the remaining rows left with bare clears (none under recent sessions), the coordinator exited drained 5 s later, and `program-scopes.json` was empty |
 
-The installed SidePulse (`4ebe1a38`) also showed the production 0.2.0 plugin's rows, origin `Tern`, all `working`, with 476 sends, 0 failures and 0 rejections over about 22 h, before these checks started.
+The installed SidePulse (`4ebe1a38`) also showed the production 0.2.0 plugin's rows, origin `Tern`, all `working`, with 476 sends, 0 failures and 0 rejections over about 22 h, before these checks started. After the release (December 1, 2026, 03:19:52 UTC), `git pull` in the production linked checkout reloaded the window while a 0.2.0 coordinator served six `working` rows. Within 2 s of the pull that coordinator logged `client version '0.3.0' differs from 0.2.0; stopping` and exited (`version_mismatch`), and the 0.3.0 coordinator was listening 71 ms after that exit, inherited no scopes, and reported the same six `working` rows. SidePulse listed all six again, from origin `Tern`, within 7 s of the pull, with 0 rejections and 0 failures. 21 s after the pull one of those sessions ended, and the menu-bar SidePulse moved its row to recent sessions (`event_name: "SessionClosed"`, stale `completed`, origin `Tern`).
 
 ## Laptop checks for 0.2.0 (November 10, 2026)
 
@@ -174,6 +174,5 @@ Not exercised here, with the exact check still to run:
 - A remote host that stays listed but drops to a non-connected state (`stalled`, `reconnecting`, `failed`): the `host_unavailable` path, as opposed to the dialog's forget-and-reconnect above. For 0.3.0, also whether Tern dispatches `pane_closed` or `agent_finished closed` for its panes before the host leaves the connected state (the window only reports an ended session while its host is connected).
 - The two-window close-one case with both windows showing OMP sessions (window 2 above showed none), and for 0.3.0 two windows showing the same session when it ends (`tests/test_rows.py` covers the coordinator side).
 - A window closed, or Tern quit, while OMP sessions are open, with 0.3.0: expected bare clears by lease expiry, as for 0.2.0 above.
-- The 0.2.0 → 0.3.0 coordinator hand-over in the running Tern (the same `version_mismatch` path traced for 0.1.0 → 0.2.0).
 
 User-facing runtime limitations are listed in [`../README.md#known-limitations`](../README.md#known-limitations).
