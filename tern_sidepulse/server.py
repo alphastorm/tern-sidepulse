@@ -50,7 +50,9 @@ def bind_socket(runtime: Path) -> socket.socket:
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(temp))
     os.chmod(temp, 0o600)
-    server.listen(16)  # before the rename: a client never sees a published socket that refuses
+    # Before the rename, so a client never sees a published socket that refuses. The queue holds every client the
+    # coordinator serves before it answers busy: macOS refuses a connect at once when the accept queue is full.
+    server.listen(MAX_CONNECTIONS)
     os.replace(temp, path)
     server.setblocking(False)
     return server

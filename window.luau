@@ -12,7 +12,7 @@
 -- transcripts or changes layouts; it keeps only plain data between callbacks, never a `cx`, a row or
 -- timer handle.
 
-local VERSION = "0.3.0"
+local VERSION = "0.3.1"
 local DATA = tern.plugin.data
 local BRIDGE = tern.plugin.dir .. "/bridge.py"
 local COALESCE_MS = 75

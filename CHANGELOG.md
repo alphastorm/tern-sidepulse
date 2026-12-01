@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 — 2026-11-30
+
+- **The coordinator socket holds a full burst of clients** (`tern_sidepulse/server.py`, `tests/test_server.py`): the socket listened with a backlog of 16 while the coordinator serves up to 32 concurrent clients and answers `busy` beyond that. macOS queues exactly the backlog and refuses the next connect at once, so a burst of more than 16 waiting clients could fail with `ECONNREFUSED` (helpers back off and retry) instead of reaching the coordinator. The backlog now equals the 32-client cap. This also fixes the intermittent macOS failure of `test_connection_cap_answers_busy` (2 of 40 runs before, 0 of 100 after); `test_a_full_burst_of_clients_waits_for_accept` connects 32 clients that nothing accepts.
+
 ## 0.3.0 — 2026-11-30
 
 - **Ended sessions move to SidePulse's recent sessions** (`window.luau`, `tern_sidepulse/coordinator.py`, `tern_sidepulse/reducer.py`, `tern_sidepulse/transport.py`): when an OMP session ends — OMP exits, its block or tab closes, or OMP leaves a pane that stays open (OMP typed into a shell) — the window reports the pane as an `exited` observation for 15 s and the coordinator withdraws its row with a clear marked `"context": {"event_name": "SessionClosed"}`. SidePulse builds installed on or after 2026-11-18 (`9a649c0` and later) keep the row in their recent-sessions list until the session timeout (60 min by default; **Hide sessions when the agent exits** hides them), as they do for their own Claude, Codex, OpenCode and Herdr sessions; older `#72` builds apply it as a plain clear. Host disconnects, closed windows, `disable`, coordinator shutdown, a crashed predecessor's scopes, and blocks closed with `tern close` (Tern sends the window no event) keep the plain clear. The clear carries only `event_name`, and `bridge.py status` counts acknowledged ones in `transport.session_closed`.
