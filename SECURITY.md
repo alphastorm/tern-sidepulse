@@ -47,7 +47,7 @@ The threat model and hardening controls are documented in
 - **Local file and directory modes**: `~/.local/state/tern-sidepulse` created and verified with mode `0700` (ownership
   checked, symlinks refused), and `coordinator.sock`, `coordinator.lock`, `coordinator.log`, `doctor.json`,
   `program-scopes.json`, `identity.json`, and `disabled` written with mode `0600` under `umask 077` (`coordinator.sock`
-  published by atomic rename after `listen(16)`).
+  published by atomic rename after `listen(32)`, matching the 32-connection cap).
 - **`config.json` handling**: `$HOME/Library/Application Support/Tern/plugin-data/tern-sidepulse/config.json` accepted
   only when it is a regular file of at most 64 KiB (symlinks and special files refused), and validated before launching
   a configured Python interpreter, overriding `program_sockets`, or applying the `labels` setting.

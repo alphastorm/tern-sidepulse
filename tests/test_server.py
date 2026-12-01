@@ -11,7 +11,7 @@ from tests.helpers import FakeProgramServer, RecordingSender, helper_argv, kill_
 from tern_sidepulse.clock import Clock
 from tern_sidepulse.coordinator import Coordinator
 from tern_sidepulse.limits import Limits
-from tern_sidepulse.server import MAX_CONNECTIONS, Server, acquire_lock
+from tern_sidepulse.server import MAX_CONNECTIONS, Server, acquire_lock, bind_socket
 from tern_sidepulse.transport import SidePulseTransport
 
 
@@ -129,6 +129,20 @@ class ProtocolTest(unittest.TestCase):
         for client in held:
             client.close()
         extra.close()
+
+
+class ListenSocketTest(unittest.TestCase):
+    def test_a_full_burst_of_clients_waits_for_accept(self):
+        """macOS refuses a connect at once when the accept queue is full, so the queue must hold every client the
+        coordinator serves before it answers busy; nothing accepts here."""
+        runtime = short_tmpdir("tsp-backlog-")
+        server = bind_socket(runtime)
+        self.addCleanup(server.close)
+        for _ in range(MAX_CONNECTIONS):
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.addCleanup(client.close)
+            client.settimeout(1)
+            client.connect(str(runtime / "coordinator.sock"))
 
 
 class SingletonTest(unittest.TestCase):
