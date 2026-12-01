@@ -47,15 +47,26 @@ jobs:
 
   sidepulse-contract:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: minimum (the inteliwear/sidepulse#72 merge)
+            ref: ad4a5217fd3a833cfa2a12e1eaf055f22948cd53
+            session_closed: "0"
+          - label: latest exercised main
+            ref: 4ebe1a3849c8098b87e7ef9436d9d2f875df8e46
+            session_closed: "1"
+    name: sidepulse-contract (${{ matrix.label }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check out SidePulse at the verified revision (the inteliwear/sidepulse#72 merge)
+      - name: Check out SidePulse at ${{ matrix.ref }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: inteliwear/sidepulse
-          ref: ad4a5217fd3a833cfa2a12e1eaf055f22948cd53
+          ref: ${{ matrix.ref }}
           path: sidepulse
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -65,3 +76,4 @@ jobs:
         env:
           SIDEPULSE_SRC: ${{ github.workspace }}/sidepulse/src
           TERN_SIDEPULSE_REQUIRE_CONTRACT: "1"
+          TERN_SIDEPULSE_EXPECT_SESSION_CLOSED: ${{ matrix.session_closed }}

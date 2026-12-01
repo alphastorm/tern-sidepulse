@@ -1,6 +1,6 @@
 import unittest
 
-from tests.helpers import activate, advance, combined_mode, idle, make_coordinator, register, rows, scope, snapshot, waiting, working
+from tests.helpers import activate, advance, clear_kinds, combined_mode, exited, idle, make_coordinator, register, rows, scope, snapshot, waiting, working
 
 from tern_sidepulse.limits import Limits
 from tern_sidepulse.reducer import LABEL_MAX_CHARS, Observation, Row, reduce_rows, sanitize_label
@@ -157,6 +157,70 @@ class CrossObserverTest(unittest.TestCase):
         self.assertEqual(rows(c), [("local", "1", "completed", None)])
         self.assertEqual(sender.states(), ["working", "done"])
         self.assertEqual(sender.shown(), {scope(1): ("done", "OMP in Tern")})
+
+
+class SessionClosedTest(unittest.TestCase):
+    def test_only_an_ended_session_leaves_as_session_closed(self):
+        for leaving, kind in (([exited(1)], "SessionClosed"), ([exited(1, state="closed")], "SessionClosed"), ([], None), ([{"pane": 1, "state": "unknown"}], None)):
+            with self.subTest(leaving=leaving):
+                c, _, sender, _, _ = make_coordinator()
+                gen, epoch = activate(c, [working(1, label="Ending")])
+                snapshot(c, gen, epoch, 2, leaving)
+                self.assertEqual(c.rows, ())
+                self.assertEqual(clear_kinds(sender.reports), [kind])
+
+    def test_a_window_still_showing_the_session_holds_the_row_and_the_claim_decides_the_clear(self):
+        for claim_kept, kind in ((True, "SessionClosed"), (False, None)):
+            with self.subTest(claim_kept=claim_kept):
+                c, _, sender, _, _ = make_coordinator()
+                gen_a, epoch = activate(c, [working(1)])
+                gen_b, _ = activate(c, [working(1)], observer=OTHER)
+                snapshot(c, gen_a, epoch, 2, [exited(1)])
+                self.assertEqual(rows(c), [("local", "1", "working", None)], "window B still shows the session")
+                self.assertEqual(sender.states(), ["working"])
+                if not claim_kept:
+                    snapshot(c, gen_a, epoch, 3, [])  # window A stopped reporting the exit
+                snapshot(c, gen_b, epoch, 2, [], observer=OTHER)
+                self.assertEqual(clear_kinds(sender.reports), [kind])
+
+    def test_a_new_session_in_the_same_pane_later_leaves_with_a_bare_clear(self):
+        c, _, sender, _, _ = make_coordinator()
+        gen, epoch = activate(c, [working(1)])
+        snapshot(c, gen, epoch, 2, [exited(1)])
+        snapshot(c, gen, epoch, 3, [working(1)])
+        snapshot(c, gen, epoch, 4, [])
+        self.assertEqual(sender.states(), ["working", "clear", "working", "clear"])
+        self.assertEqual(clear_kinds(sender.reports), ["SessionClosed", None])
+
+    def test_lease_expiry_disable_shutdown_and_uncertain_claims_stay_bare(self):
+        senders = {}
+        c, clock, senders["lease"], _, _ = make_coordinator(Limits(lease=10))
+        activate(c, [working(1)])
+        advance(c, clock, 11)
+        # The window that saw the exit expires first: its claim goes with it.
+        c, clock, senders["claimer expired"], _, _ = make_coordinator(Limits(lease=10))
+        gen_a, epoch = activate(c, [working(1)])
+        gen_b, _ = activate(c, [working(1)], observer=OTHER)
+        snapshot(c, gen_a, epoch, 2, [exited(1)])
+        advance(c, clock, 5)
+        snapshot(c, gen_b, epoch, 2, [working(1)], observer=OTHER)
+        advance(c, clock, 6)
+        snapshot(c, gen_b, epoch, 3, [], observer=OTHER)
+        for name, leave in (("disable", lambda c: c.handle({"schema": 1, "op": "disable"})), ("shutdown", lambda c: c.shutdown())):
+            c, _, senders[name], _, _ = make_coordinator()
+            gen_a, epoch = activate(c, [working(1)])
+            activate(c, [working(1)], observer=OTHER)
+            snapshot(c, gen_a, epoch, 2, [exited(1)])
+            leave(c)
+        c, clock, senders["uncertain"], _, _ = make_coordinator()
+        gen_a, epoch = activate(c, [working(1)])
+        activate(c, [working(1)], observer=OTHER)
+        snapshot(c, gen_a, epoch, 2, [exited(1)])
+        clock.advance(1, wall_seconds=600)
+        c.tick()
+        for name, sender in senders.items():
+            with self.subTest(name):
+                self.assertEqual(clear_kinds(sender.reports), [None])
 
 
 class LabelPrecedenceTest(unittest.TestCase):

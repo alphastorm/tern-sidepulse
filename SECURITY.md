@@ -28,7 +28,8 @@ The threat model and hardening controls are documented in
   transcript paths. By default, sanitized labels are sent to SidePulse in each row's `program_status` report
   (`context.title`), and only if the user configured a SidePulse relay or phone link does SidePulse forward them (the
   same way it forwards Claude and Codex titles); setting `"labels": false` in `config.json` stops sending labels to
-  SidePulse (`"title": ""` and `"display_name": "OMP in Tern"`). Host keys never appear outside coordinator memory, and
+  SidePulse (`"title": ""` and `"display_name": "OMP in Tern"`). A clear carries no context, or only
+  `context.event_name` (`SessionClosed`) for a session that ended. Host keys never appear outside coordinator memory, and
   pane ids and host keys never leave the Mac: SidePulse scopes (`tern-sidepulse-<24 hex>`), `context.session_id`, and
   the write-ahead scope ledger (`program-scopes.json`) hold only salted `sha256(install_id NUL host NUL pane)[:24]`
   hashes (local `status` and `doctor.json` list pane ids of active outcome notices). Labels and host keys never appear

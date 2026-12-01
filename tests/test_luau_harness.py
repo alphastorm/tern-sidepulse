@@ -52,6 +52,9 @@ class LuauHarnessTest(unittest.TestCase):
     def test_payload_budget_and_encode_failure(self):
         self._run_drive("drive_budget.luau")
 
+    def test_session_exits(self):
+        self._run_drive("drive_exits.luau")
+
 
 if __name__ == "__main__":
     unittest.main()

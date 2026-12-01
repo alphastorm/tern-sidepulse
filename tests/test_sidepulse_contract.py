@@ -2,7 +2,8 @@
 
 Runs when a SidePulse with program status is available: ``SIDEPULSE_SRC`` (a checkout's ``src``, run with
 ``SIDEPULSE_PYTHON`` or this interpreter) or the installed ``~/.local/share/sidepulse/venv``. Otherwise it
-skips, unless ``TERN_SIDEPULSE_REQUIRE_CONTRACT=1`` (CI pins the SidePulse revision in ``ci.yml``).
+skips, unless ``TERN_SIDEPULSE_REQUIRE_CONTRACT=1`` (CI pins two SidePulse revisions in ``ci.yml``, and
+``TERN_SIDEPULSE_EXPECT_SESSION_CLOSED`` says whether that revision keeps closed sessions).
 """
 import json
 import os
@@ -54,6 +55,11 @@ class SidePulseServer:
         if "error" in hello:
             self.stop()
             self._unavailable(test, f"this SidePulse has no program status: {hello['error']}")
+        self.session_closed = hello.get("session_closed") is True
+        expected = os.environ.get("TERN_SIDEPULSE_EXPECT_SESSION_CLOSED")
+        if expected is not None and self.session_closed != (expected == "1"):
+            self.stop()
+            test.fail(f"this SidePulse reports session_closed={self.session_closed}, but CI expects {expected}")
 
     @staticmethod
     def _unavailable(test: unittest.TestCase, message: str) -> NoReturn:
@@ -179,6 +185,27 @@ class SidePulseContractTest(unittest.TestCase):
         new.tick(immediate=True)
         self.assertEqual(self.server.rows(), {})
         self.assertEqual(ScopeLedger(self.tmp / "program-scopes.json").scopes, set())
+
+    def test_session_closed_clear(self):
+        t = self.transport()
+        t.publish([Row("local", "1", "working", "Closing tab"), Row("local", "2", "idle_ready", None)])
+        t.tick()
+        t.publish([Row("local", "2", "idle_ready", None)], closed=[("local", "1")])
+        t.tick()
+        self.assertEqual(t.to_dict()["rejected"], 0, "SidePulse accepts the SessionClosed clear")
+        self.assertEqual(ScopeLedger(self.tmp / "program-scopes.json").scopes, {"tern-sidepulse-" + key("2")})
+        rows = self.server.rows()
+        self.assertEqual(rows[key("2")]["mode"], "idle_ready")
+        if not self.server.session_closed:
+            self.assertNotIn(key("1"), rows, "SidePulse before 2026-11-18 treats it as a plain clear")
+            return
+        closed = rows[key("1")]
+        self.assertEqual((closed["event_name"], closed["mode"], closed["stale"]), ("SessionClosed", "completed", True))
+        self.assertTrue(closed["display_name"].startswith("Closing tab"), "SidePulse keeps the label in its recent sessions")
+        t.publish([Row("local", "1", "working", "Closing tab"), Row("local", "2", "idle_ready", None)])
+        t.tick()
+        revived = self.server.rows()[key("1")]
+        self.assertEqual((revived["mode"], revived["stale"]), ("working", False), "a new session in that pane is live again")
 
 
 if __name__ == "__main__":

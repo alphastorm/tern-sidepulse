@@ -330,6 +330,19 @@ def waiting(pane: int, *, host: str | None = None, label: str | None = None) -> 
     return obs
 
 
+def exited(pane: int, *, state: str = "exited", host: str | None = None) -> dict:
+    """A window reporting that the OMP session in ``pane`` ended (its program exited or its block closed)."""
+    obs: dict = {"pane": pane, "state": state}
+    if host is not None:
+        obs["host"] = host
+    return obs
+
+
+def clear_kinds(reports: list[dict]) -> list[str | None]:
+    """Each clear's ``context.event_name`` in order: ``SessionClosed``, or None for a bare clear."""
+    return [report.get("context", {}).get("event_name") for report in reports if report["status"]["state"] == "clear"]
+
+
 def helper_argv(env: dict) -> list[str]:
     """The interpreter invocation the window half uses, bytecode cached under the test data dir."""
     data = env.get("TERN_PLUGIN_DATA")

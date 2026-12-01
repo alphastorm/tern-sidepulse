@@ -1,11 +1,14 @@
 """SidePulse program-status delivery: one row per OMP session, acknowledged by the daemon.
 
-Verified against SidePulse ``ad4a521`` (inteliwear/sidepulse#72; ``docs/compatibility.md``): one UTF-8 JSON
-``program_status`` report per ``AF_UNIX`` connection to ``program-status.sock``, framed by closing the write
-side; the daemon answers ``{"ok": true, "seq": …, "revision": …}`` or ``{"ok": false, "error": …}``. Rows
-live only in the daemon's memory and never expire unless they are ``done``, so this transport keeps a
-write-ahead ledger of every scope it may have made visible and clears each one it no longer wants,
-including a crashed predecessor's once a grace period has given every live window time to claim its rows.
+Verified against SidePulse ``ad4a5217`` (inteliwear/sidepulse#72) and ``4ebe1a38`` (``docs/compatibility.md``): one
+UTF-8 JSON ``program_status`` report per ``AF_UNIX`` connection to ``program-status.sock``, framed by closing the
+write side; the daemon answers ``{"ok": true, "seq": …, "revision": …}`` or ``{"ok": false, "error": …}``. Rows
+live only in the daemon's memory, and SidePulse's session timeout covers only its built-in integrations, so these
+rows stay until they are cleared or evicted. This transport therefore keeps a write-ahead ledger of every scope it
+may have made visible and clears each one it no longer wants, including a crashed predecessor's once a grace period
+has given every live window time to claim its rows. A row whose OMP session ended is cleared with
+``context.event_name = "SessionClosed"``, which SidePulse builds from 2026-11-18 keep in their recent-sessions list
+(earlier builds treat it as a plain clear); every other row leaves with a bare clear.
 """
 from __future__ import annotations
 
@@ -22,10 +25,11 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .clock import Clock
-from .reducer import BLOCKED_ERROR, COMPLETED, IDLE_READY, MODE_PRIORITY, WAITING_FOR_INPUT, WORKING, Row
+from .reducer import BLOCKED_ERROR, COMPLETED, IDLE_READY, MODE_PRIORITY, WAITING_FOR_INPUT, WORKING, Row, RowKey
 from .storage import write_atomic
 
 NAME = "program_status"
+SESSION_CLOSED_EVENT = "SessionClosed"
 STATE_FOR_MODE = {
     WORKING: "working",
     WAITING_FOR_INPUT: "blocked",
@@ -50,9 +54,14 @@ def iso_utc(wall: float) -> str:
 
 
 def scope_for(salt: str, row: Row) -> str:
+    return scope_for_key(salt, (row.host, row.pane))
+
+
+def scope_for_key(salt: str, key: RowKey) -> str:
     """Deterministic per install, host and pane, so a restarted coordinator overwrites its own rows; the salt keeps
     host keys out of everything SidePulse stores or forwards."""
-    digest = hashlib.sha256(f"{salt}\0{row.host}\0{row.pane}".encode("utf-8", "surrogatepass")).hexdigest()[:24]
+    host, pane = key
+    digest = hashlib.sha256(f"{salt}\0{host}\0{pane}".encode("utf-8", "surrogatepass")).hexdigest()[:24]
     return SCOPE_PREFIX + digest
 
 
@@ -68,8 +77,12 @@ def report_for(row: Row, scope: str, labels: bool) -> dict:
     return {"v": 1, "type": NAME, "scope": scope, "status": {"state": STATE_FOR_MODE[row.mode]}, "context": context}
 
 
-def clear_for(scope: str) -> dict:
-    return {"v": 1, "type": NAME, "scope": scope, "status": {"state": "clear"}}
+def clear_for(scope: str, *, closed: bool = False) -> dict:
+    """Withdraws a row; ``closed`` says its session ended, and carries nothing else."""
+    body = {"v": 1, "type": NAME, "scope": scope, "status": {"state": "clear"}}
+    if closed:
+        body["context"] = {"event_name": SESSION_CLOSED_EVENT}
+    return body
 
 
 def exchange(target: Path, payload: bytes, timeout: float) -> dict:
@@ -182,16 +195,21 @@ class SidePulseTransport:
         self.sends = 0
         self.rejections = 0
         self.rows_capped = 0
+        self.session_closed = 0
         if self.inherited:
             self.log(f"{NAME}: {len(self.inherited)} scope(s) left by an earlier coordinator")
 
     # ---- the coordinator's boundary ----------------------------------------------------------
 
-    def publish(self, rows: Iterable[Row], *, force: bool = False) -> None:
+    def publish(self, rows: Iterable[Row], *, closed: Iterable[RowKey] = (), force: bool = False) -> None:
         """Record the rows to show (at most ``max_rows``, most urgent first). Never does I/O; ``force`` resends
-        rows whose report has not changed."""
+        rows whose report has not changed. A leaving row whose key is in ``closed`` (its session ended) is
+        withdrawn with a ``SessionClosed`` clear, never a row that is still present, even past the cap; the kind of
+        a clear is fixed when it is first marked."""
         ordered = sorted(rows, key=lambda row: (MODE_PRIORITY[row.mode], row.host, row.pane))
         self.rows_capped = max(0, len(ordered) - self.max_rows)
+        present = {(row.host, row.pane) for row in ordered}
+        ended = {scope_for_key(self.salt, key) for key in closed if key not in present}
         wanted = {}
         for row in ordered[: self.max_rows]:
             scope = scope_for(self.salt, row)
@@ -205,7 +223,7 @@ class SidePulseTransport:
                 entry.pending, entry.rejected, entry.request_id = True, False, new_request_id()
         for scope, entry in self.entries.items():
             if scope not in wanted and not entry.clearing:
-                self._mark_clear(entry)
+                self._mark_clear(entry, closed=scope in ended)
         if self.inherited and len(wanted) + len(self.inherited) > self.max_rows:
             self._clear_inherited()  # a predecessor's leftovers may not push this install past its row cap
 
@@ -318,6 +336,7 @@ class SidePulseTransport:
             "delivered_wall": iso_utc(self.delivered_wall) if self.delivered_wall is not None else None,
             "sends": self.sends,
             "rejections": self.rejections,
+            "session_closed": self.session_closed,
         }
 
     # ---- internals ----------------------------------------------------------------------------
@@ -328,8 +347,8 @@ class SidePulseTransport:
     def _pending(self) -> int:
         return sum(entry.pending for entry in self.entries.values())
 
-    def _mark_clear(self, entry: Entry) -> None:
-        entry.body, entry.priority, entry.active, entry.request_id = clear_for(entry.scope), -1, False, new_request_id()
+    def _mark_clear(self, entry: Entry, *, closed: bool = False) -> None:
+        entry.body, entry.priority, entry.active, entry.request_id = clear_for(entry.scope, closed=closed), -1, False, new_request_id()
         entry.clearing, entry.pending, entry.rejected = True, True, False
 
     def _clear_inherited(self) -> None:
@@ -385,6 +404,8 @@ class SidePulseTransport:
                 entry.pending, entry.delivered_at = False, self.clock.monotonic()
                 self.delivered_wall = self.clock.wall()
                 if entry.clearing:
+                    if "context" in entry.body:
+                        self.session_closed += 1
                     del self.entries[entry.scope]
                     self.ledger.scopes.discard(entry.scope)
                 return None

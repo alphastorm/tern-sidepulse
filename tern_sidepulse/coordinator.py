@@ -1,9 +1,11 @@
 """The local coordinator: observer generations, leases, outcome notices and per-pane rows.
 
 One process per user holds the singleton lock and serializes every state change. Complete
-window snapshots contribute rows keyed by host and pane; the transport owns delivery, including
-a crashed predecessor's rows. Labels stay in memory and leave it only in SidePulse reports (unless
-config.json sets ``"labels": false``), never in logs, acknowledgements or status.
+window snapshots contribute rows keyed by host and pane, and may report sessions that ended
+(``exited``/``closed``), which makes their leaving rows SessionClosed clears; the transport owns
+delivery, including a crashed predecessor's rows. Labels stay in memory and leave it only in
+SidePulse reports (unless config.json sets ``"labels": false``), never in logs, acknowledgements
+or status.
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from .clock import Clock
 from .jsonio import load_json
 from .limits import Limits
 from .reducer import (
+    ENDED_STATES,
     KNOWN_STATES,
     MODES,
     NOTICE_FAILED,
@@ -215,6 +218,7 @@ class Coordinator:
         self.retire_reason: "OrderedDict[int, str]" = OrderedDict()
         self.highest_activated: dict[str, int] = {}
         self.rows: tuple[Row, ...] = ()
+        self.ended_keys: frozenset[RowKey] = frozenset()  # sessions a certain window saw end; picks SessionClosed
         self.apply_counter = 0
         self.empty_since: float | None = clock.monotonic()
         self.last_observation_at: float | None = None
@@ -443,7 +447,7 @@ class Coordinator:
 
     def op_resync(self, _request: dict) -> dict:
         self.recompute(self.clock.monotonic())
-        self.transport.publish(self.rows, force=True)
+        self.transport.publish(self.rows, closed=self.ended_keys, force=True)
         self.transport.tick()
         return {"rows": self.row_counts(), "summary": self.rows_summary(), "delivery": self.transport.delivery_summary()}
 
@@ -532,15 +536,22 @@ class Coordinator:
         self.expire(now)
         self._sweep_notices(now)
         contributions = []
+        ended = set()
         for observer in self.observers.values():
             if observer.uncertain:
                 continue
             for obs in observer.observations.values():
+                if obs.state in ENDED_STATES:
+                    ended.add(obs.key)
+                    continue
                 mode = pane_mode(obs.state, self.notice_active(observer, obs, now))
                 if mode is not None:
                     contributions.append((obs.key, mode, observer.applied, obs.label))
         self.rows = () if self.disabled else reduce_rows(contributions)
-        self.transport.publish(self.rows)
+        # A claim only chooses how a leaving row is cleared; it never creates or keeps a row. It lives exactly as
+        # long as the claiming window's observations: lease expiry, replacement, uncertainty and disable drop it.
+        self.ended_keys = frozenset() if self.disabled else frozenset(ended)
+        self.transport.publish(self.rows, closed=self.ended_keys)
         if self.observers:
             self.empty_since = None
         elif self.empty_since is None:
