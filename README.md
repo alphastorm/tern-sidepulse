@@ -10,7 +10,7 @@
 
 **Your OMP sessions in Tern. On SidePulse.**
 
-**Exercised on macOS 27.2.1 with Tern `0.9.40`, OMP `19.4.0`, and SidePulse revision `4ebe1a38` (oldest supported: `ad4a5217`).**
+**Exercised on macOS 27.2.1 with Tern `0.9.53`, OMP `19.5.1`, and SidePulse revision `d9d4ebc0` (oldest supported: `ad4a5217`).**
 
 tern-sidepulse is a [Tern](https://stencil.so/tern) window plugin. It puts the [Oh My Pi](https://github.com/can1357/oh-my-pi) (OMP) sessions visible in your open Tern windows, including sessions on attached remote hosts, on [SidePulse](https://github.com/inteliwear/sidepulse) — one SidePulse row per OMP session, named after its tab or pane: Tern supplies the window state, and SidePulse drives the LEDs and menu-bar status alongside your other monitored agents. The plugin never reads transcripts, submits prompts, approves actions, or changes window layouts.
 
@@ -30,7 +30,7 @@ tern-sidepulse is a [Tern](https://stencil.so/tern) window plugin. It puts the [
 [releases]: https://github.com/alphastorm/tern-sidepulse/releases
 [release-badge]: https://img.shields.io/github/v/release/alphastorm/tern-sidepulse?filter=v*&label=release&color=70B3F7&labelColor=0B0E11
 [compatibility]: docs/compatibility.md
-[tern-badge]: https://img.shields.io/badge/Tern%20baseline-0.9.40-70B3F7?labelColor=0B0E11
+[tern-badge]: https://img.shields.io/badge/Tern%20baseline-0.9.53-70B3F7?labelColor=0B0E11
 [license]: LICENSE
 [license-badge]: https://img.shields.io/github/license/alphastorm/tern-sidepulse?color=1C232B&labelColor=0B0E11
 
@@ -180,7 +180,7 @@ python3 -B -m unittest discover -s tests -t . -v   # -B keeps bytecode out of a 
 luau-lsp analyze --definitions=types/tern.d.luau window.luau
 ```
 
-`types/tern.d.luau` is the `tern plugin types` output from Tern 0.9.40; regenerate it when targeting a newer Tern release. When the `luau` CLI is on `PATH` (or `LUAU=/path/to/luau` is set; `TERN_SIDEPULSE_REQUIRE_LUAU=1` fails instead of skipping), `tests/test_luau_harness.py` runs `window.luau` headlessly against the test drives in `tests/luau/`. `tests/test_sidepulse_contract.py` runs against SidePulse's own `program_status` implementation from the installed SidePulse or from `SIDEPULSE_SRC=<sidepulse checkout>/src` (with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1` to fail instead of skipping; CI runs it at `ad4a5217` and `4ebe1a38`), and `TERN_SIDEPULSE_SLOW_TESTS=1` includes the 20 s default-limits timing test in `tests/test_e2e.py`.
+`types/tern.d.luau` is the `tern plugin types` output from Tern 0.9.53 (byte-identical to 0.9.40's); regenerate it when targeting a newer Tern release. When the `luau` CLI is on `PATH` (or `LUAU=/path/to/luau` is set; `TERN_SIDEPULSE_REQUIRE_LUAU=1` fails instead of skipping), `tests/test_luau_harness.py` runs `window.luau` headlessly against the test drives in `tests/luau/`. `tests/test_sidepulse_contract.py` runs against SidePulse's own `program_status` implementation from the installed SidePulse or from `SIDEPULSE_SRC=<sidepulse checkout>/src` (with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1` to fail instead of skipping; CI runs it at `ad4a5217` and `d9d4ebc0`), and `TERN_SIDEPULSE_SLOW_TESTS=1` includes the 20 s default-limits timing test in `tests/test_e2e.py`.
 
 Artwork and demo media are rendered by `python3 scripts/render_assets.py` (requires headless Chrome, `ffmpeg` with `libx264`, and network access for the webfonts; `--check` compares the committed PNGs on the same machine; render from a checkout that is not `tern plugin link`ed, because Tern reloads the plugin on every file write). [docs/BRAND.md](docs/BRAND.md) is the brand spec, and `tests/test_site.py` keeps `README.md`, `plugin.toml`, `window.luau`, `site/`, and `.github/workflows/pages.yml` coherent.
 

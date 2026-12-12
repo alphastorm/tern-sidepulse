@@ -1,6 +1,6 @@
 """SidePulse program-status delivery: one row per OMP session, acknowledged by the daemon.
 
-Verified against SidePulse ``ad4a5217`` (inteliwear/sidepulse#72) and ``4ebe1a38`` (``docs/compatibility.md``): one
+Verified against SidePulse ``ad4a5217`` (inteliwear/sidepulse#72) and ``d9d4ebc0`` (``docs/compatibility.md``): one
 UTF-8 JSON ``program_status`` report per ``AF_UNIX`` connection to ``program-status.sock``, framed by closing the
 write side; the daemon answers ``{"ok": true, "seq": …, "revision": …}`` or ``{"ok": false, "error": …}``. Rows
 live only in the daemon's memory, and SidePulse's session timeout covers only its built-in integrations, so these
