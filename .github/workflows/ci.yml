@@ -55,7 +55,7 @@ jobs:
             ref: ad4a5217fd3a833cfa2a12e1eaf055f22948cd53
             session_closed: "0"
           - label: latest exercised main
-            ref: 4ebe1a3849c8098b87e7ef9436d9d2f875df8e46
+            ref: d9d4ebc0052e9ab1eb53cfc3231fd7a3c3a25a43
             session_closed: "1"
     name: sidepulse-contract (${{ matrix.label }})
     steps:
