@@ -1,4 +1,4 @@
--- X1-X6: an OMP session that ends is reported as an `exited` observation for 15 s after the evidence,
+-- X1-X7: an OMP session that ends is reported as an `exited` observation for 15 s after the evidence,
 -- only for a pane classified as OMP, never beside a live observation of the same pane, and only while
 -- its host is connected. Each scenario uses its own panes and asserts on those panes only.
 local function omp_pane(pane, host, state)
@@ -163,4 +163,20 @@ local after = pass()
 assert(is_exit(find(after, 29), "local"), "X6: an agent that left a pane still open on its host ended")
 assert(find(after, 30) == nil, "X6: a forgotten host's pane is only gone")
 print("X6  an agent leaving an open pane is an exit; a forgotten host's pane is not")
+
+-- X7: a session that ends while one of OMP's pages covers it, or while it sleeps out of sight, still ended.
+omp_pane(31)
+omp_pane(32, 0, "idle")
+pass()
+H.world.roles[31] = "omp.rewind"
+H.world.roles[32] = nil
+local covered = pass()
+assert(find(covered, 31).state == "working" and find(covered, 32).state == "idle", "X7: both sessions stay shown")
+remove(31)
+remove(32)
+H.handlers.pane_closed({ pane = 31 }, H.cx)
+H.handlers.pane_closed({ pane = 32 }, H.cx)
+local closed = settle(75)
+assert(is_exit(find(closed, 31), "local") and is_exit(find(closed, 32), "local"), "X7: both sessions ended")
+print("X7  a covered or sleeping session that closes is an exit")
 print("OK")

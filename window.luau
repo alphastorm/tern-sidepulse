@@ -12,7 +12,7 @@
 -- transcripts or changes layouts; it keeps only plain data between callbacks, never a `cx`, a row or
 -- timer handle.
 
-local VERSION = "0.3.1"
+local VERSION = "0.3.2"
 local DATA = tern.plugin.data
 local BRIDGE = tern.plugin.dir .. "/bridge.py"
 local COALESCE_MS = 75
@@ -71,7 +71,7 @@ local S = {
 	fence_errors = 0, -- consecutive fence rejections; three in a row back off instead of re-registering at once
 	retry_at = 0,
 	failing = false,
-	omp = {} :: { [number]: string }, -- host key of each pane's last successful OMP classification; refreshed every pass
+	omp = {} :: { [number]: string }, -- host key of each pane last classified as OMP; re-read every pass that finds a surface
 	exits = {} :: { [number]: { host: string, at: number } }, -- OMP sessions that ended, by pane
 	notices = {} :: { [number]: { id: string, kind: string, at: number } },
 	notice_seq = 0,
@@ -351,18 +351,17 @@ local function enumerate(cx: WindowCx): (string, { any })
 					S.notices[pane] = nil
 				else
 					-- Re-read the role every pass (0.01–0.1 ms per pane): a pane that stops being an OMP
-					-- session without an invalidating event drops out at the next reconciliation. The
-					-- cached answer only bridges a query that fails outright.
+					-- session without an invalidating event drops out at the next reconciliation. Any
+					-- `omp.` role counts: OMP's rewind, debug and setup pages cover the session with a
+					-- surface of their own role. Without a surface (a sleeping chat Tern does not show,
+					-- or a query that fails) the last answer stands.
 					local key = host_keys[host]
 					local ok_surface, tree = pcall(function()
 						return cx.session:surface(pane, SURFACE_OPTS)
 					end)
-					if ok_surface then
-						if type(tree) == "table" and type(tree.surface) == "table" and tree.surface.role == "omp.session" then
-							S.omp[pane] = key
-						else
-							S.omp[pane] = nil
-						end
+					if ok_surface and type(tree) == "table" and type(tree.surface) == "table" then
+						local role = str(tree.surface.role)
+						S.omp[pane] = if role ~= nil and role:sub(1, 4) == "omp." then key else nil
 					elseif S.omp[pane] ~= nil then
 						S.omp[pane] = key
 					end
