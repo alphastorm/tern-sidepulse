@@ -116,4 +116,20 @@ local changed_snapshot = H.payload(H.runs[1])
 assert(changed_snapshot.coverage == "complete" and #changed_snapshot.observations == 0, "a re-read role excludes the pane, got " .. #changed_snapshot.observations)
 print("G  observations after the role changed in place:", #changed_snapshot.observations)
 H.complete(0, H.SNAP_OK)
+
+-- H: OMP's own pages cover the session with a surface of their own role, and a sleeping chat that is
+-- not shown has no surface: the session stays. Another program's role still drops it, and a missing
+-- surface never brings it back.
+local kept = {}
+for _, step in ipairs({ { "omp.session", 1 }, { "omp.rewind", 1 }, { nil, 1 }, { "omp.session", 1 }, { "claude.session", 0 }, { nil, 0 } } :: { { any } }) do
+	local role, expected = step[1], step[2]
+	H.world.roles[5] = role
+	H.wait_for_run(10000)
+	assert(H.op(H.runs[1]) == "snapshot")
+	local seen = #H.payload(H.runs[1]).observations
+	assert(seen == expected, string.format("H: role %s: expected %d observation(s), got %d", tostring(role), expected, seen))
+	table.insert(kept, seen)
+	H.complete(0, H.SNAP_OK)
+end
+print("H  session, rewind page, asleep, session, other program, no surface:", table.concat(kept, " "))
 print("OK")

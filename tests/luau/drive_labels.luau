@@ -153,7 +153,7 @@ assert(#three.observations == 3, "L10: all three OMP panes observed")
 assert(observation(three, 101).label == "First" and observation(three, 102).label == "First" and observation(three, 103).label == "Second", "L10: labels join by tab id")
 assert(H.calls.panes == before_panes + 1 and H.calls.tabs == before_tabs + 1, "L10: exactly one panes() and tabs() per pass")
 H.complete(0, H.SNAP_OK)
-H.world.roles = {}
+H.world.agents = {}
 before_panes, before_tabs = H.calls.panes, H.calls.tabs
 local empty = snapshot()
 assert(#empty.observations == 0, "L10: no OMP observations remain")

@@ -11,7 +11,7 @@ behavior claims are backed by evidence, privacy boundaries stay intact, and the 
   standard library only (compatible with Python 3.10+, so do not import `tomllib`). Nothing is installed with `pip`,
   and the repository uses no Node or Bun dependencies.
 - **`luau-lsp` 1.70.1 and `luau` 0.745**: `luau-lsp` analyzes `window.luau` against `types/tern.d.luau` (the
-  `tern plugin types` output from Tern 0.9.53; release archives at
+  `tern plugin types` output from Tern 1.0.4; release archives at
   [JohnnyMorganz/luau-lsp v1.70.1](https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.70.1)), and `luau` runs
   `window.luau` headlessly in `tests/test_luau_harness.py` (release archives at
   [luau-lang/luau 0.745](https://github.com/luau-lang/luau/releases/tag/0.745), as in
@@ -37,7 +37,7 @@ luau-lsp analyze --definitions=types/tern.d.luau window.luau
 The SidePulse contract test (`python3 -B -m unittest tests.test_sidepulse_contract`) drives SidePulse's own
 program-status server from the installed SidePulse (`~/.local/share/sidepulse/venv`) or from a checkout named by
 `SIDEPULSE_SRC=<sidepulse checkout>/src`, and skips when neither is available. CI runs it against
-`inteliwear/sidepulse` at `ad4a5217` (the oldest supported build, the #72 merge) and at `d9d4ebc0` (the latest
+`inteliwear/sidepulse` at `ad4a5217` (the oldest supported build, the #72 merge) and at `7e2eff91` (the latest
 exercised) with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1`. Set `TERN_SIDEPULSE_SLOW_TESTS=1` to include the 20 s
 default-limits timing test in `tests/test_e2e.py`.
 

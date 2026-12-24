@@ -10,7 +10,7 @@
 
 **Your OMP sessions in Tern. On SidePulse.**
 
-**Exercised on macOS 27.2.1 with Tern `0.9.53`, OMP `19.5.1`, and SidePulse revision `d9d4ebc0` (oldest supported: `ad4a5217`).**
+**Exercised on macOS 27.3 with Tern `1.0.4`, OMP `19.8.14`, and SidePulse revision `7e2eff91` (oldest supported: `ad4a5217`).**
 
 tern-sidepulse is a [Tern](https://stencil.so/tern) window plugin. It puts the [Oh My Pi](https://github.com/can1357/oh-my-pi) (OMP) sessions visible in your open Tern windows, including sessions on attached remote hosts, on [SidePulse](https://github.com/inteliwear/sidepulse) — one SidePulse row per OMP session, named after its tab or pane: Tern supplies the window state, and SidePulse drives the LEDs and menu-bar status alongside your other monitored agents. The plugin never reads transcripts, submits prompts, approves actions, or changes window layouts.
 
@@ -30,7 +30,7 @@ tern-sidepulse is a [Tern](https://stencil.so/tern) window plugin. It puts the [
 [releases]: https://github.com/alphastorm/tern-sidepulse/releases
 [release-badge]: https://img.shields.io/github/v/release/alphastorm/tern-sidepulse?filter=v*&label=release&color=70B3F7&labelColor=0B0E11
 [compatibility]: docs/compatibility.md
-[tern-badge]: https://img.shields.io/badge/Tern%20baseline-0.9.53-70B3F7?labelColor=0B0E11
+[tern-badge]: https://img.shields.io/badge/Tern%20baseline-1.0.4-70B3F7?labelColor=0B0E11
 [license]: LICENSE
 [license-badge]: https://img.shields.io/github/license/alphastorm/tern-sidepulse?color=1C232B&labelColor=0B0E11
 
@@ -133,7 +133,7 @@ flowchart LR
     C -- program_status reports --> S["SidePulse service<br/>program-status.sock"]
 ```
 
-- Each Tern window runs an *observer* (the per-window `window.luau` instance) that checks `cx.agents:list()` every 5 s and on `agent_state`, `agent_finished`, `pane_closed`, `session_ended`, and `budget` events (coalesced over 75 ms). It keeps OMP panes on connected hosts whose live surface role is `omp.session` and sends a complete snapshot (host key, pane id, state, any 15 s completion or 30 s failure notice, and an optional tab or pane label) through `bridge.py` to the local coordinator socket. When it sees an OMP session end (OMP exited, its block or tab closed, or OMP left a pane that stays open), it reports that pane as ended for 15 s.
+- Each Tern window runs an *observer* (the per-window `window.luau` instance) that checks `cx.agents:list()` every 5 s and on `agent_state`, `agent_finished`, `pane_closed`, `session_ended`, and `budget` events (coalesced over 75 ms). It keeps OMP panes on connected hosts whose top surface role starts with `omp.` and sends a complete snapshot (host key, pane id, state, any 15 s completion or 30 s failure notice, and an optional tab or pane label) through `bridge.py` to the local coordinator socket. When it sees an OMP session end (OMP exited, its block or tab closed, or OMP left a pane that stays open), it reports that pane as ended for 15 s.
 - The first helper call spawns one background coordinator per user that holds a singleton lock, keeps one row per OMP session keyed by `(host, pane)` and deduplicated across windows in priority order (`blocked_error`, `waiting_for_input`, `working`, `completed`, `idle_ready`) with the newest non-empty label, and sends one `program_status` report per row (at most 32 rows, most urgent first) to SidePulse's `program-status.sock` receiver. Each row is addressed by a salted scope (`tern-sidepulse-<24 hex>`) and named by its tab or pane title (`OMP in Tern` when unlabelled or when `"labels": false` is set). Only changed rows are sent, active rows (`working`, `blocked`, `error`) are refreshed every 300 s, and withdrawn rows send `"state": "clear"`, marked with `"context": {"event_name": "SessionClosed"}` when a window reported that session as ended. Each window holds a 15 s *lease* (an expiry timer renewed by every complete snapshot); a closed window stops contributing when its lease expires, and the coordinator clears every shown scope and exits 5 s after the last lease ends (or after at most 60 s if SidePulse is unreachable).
 - The plugin data directory (`$HOME/Library/Application Support/Tern/plugin-data/tern-sidepulse`) holds `identity.json` (whose `install_id` salts every scope hash), optional `config.json`, the `disabled` latch file, and `pycache/` for Python bytecode. The runtime directory (`~/.local/state/tern-sidepulse`) holds a write-ahead scope ledger (`program-scopes.json`, salted scope hashes only) written before a scope's first report and pruned when its clear is acknowledged; if a coordinator crashes, the next coordinator keeps those inherited scopes for one 15 s lease so still-open panes are overwritten in place and closed panes are cleared when the lease ends. Live observations stay in memory only, and the SidePulse wire contract is documented in [docs/compatibility.md](docs/compatibility.md).
 
@@ -171,7 +171,8 @@ By default, sanitized labels are sent to SidePulse in each row's `program_status
 - **Done rows after a SidePulse restart**: When SidePulse restarts, the coordinator resubmits every current row except `completed` (`done`) rows so an older turn does not read as a fresh completion; those rows go out again when their state changes.
 - **Label refresh interval**: Labels are read on the 5 s reconciliation pass (without a title-event subscription), so tab and pane renames take up to 5 s to appear on SidePulse.
 - **Remote hosts follow open windows**: Remote OMP sessions are observed through the Tern window connected to that host; nothing polls a remote host after all windows close.
-- **Startup and surface role changes**: A pane counts while Tern reports its surface role as `omp.session` (which includes wrapped commands such as `env … omp`). The role is re-read every 5 s, so an OMP session still starting is picked up on the next 5 s pass, and a pane that exits OMP drops out within 5 s.
+- **Startup and surface role changes**: A pane counts while the role of its top Tern surface starts with `omp.`, which includes wrapped commands such as `env … omp` and OMP's own pages (rewind, for example) over the session. The role is re-read every 5 s, so an OMP session still starting is picked up on the next 5 s pass, and a pane that exits OMP drops out within 5 s.
+- **Sleeping chats**: With Tern's experimental pane hibernation on, an OMP chat keeps its row while it sleeps. One that was already asleep when the window opened gets its row once its tab is shown or it wakes.
 
 ## Development
 
@@ -180,7 +181,7 @@ python3 -B -m unittest discover -s tests -t . -v   # -B keeps bytecode out of a 
 luau-lsp analyze --definitions=types/tern.d.luau window.luau
 ```
 
-`types/tern.d.luau` is the `tern plugin types` output from Tern 0.9.53 (byte-identical to 0.9.40's); regenerate it when targeting a newer Tern release. When the `luau` CLI is on `PATH` (or `LUAU=/path/to/luau` is set; `TERN_SIDEPULSE_REQUIRE_LUAU=1` fails instead of skipping), `tests/test_luau_harness.py` runs `window.luau` headlessly against the test drives in `tests/luau/`. `tests/test_sidepulse_contract.py` runs against SidePulse's own `program_status` implementation from the installed SidePulse or from `SIDEPULSE_SRC=<sidepulse checkout>/src` (with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1` to fail instead of skipping; CI runs it at `ad4a5217` and `d9d4ebc0`), and `TERN_SIDEPULSE_SLOW_TESTS=1` includes the 20 s default-limits timing test in `tests/test_e2e.py`.
+`types/tern.d.luau` is the `tern plugin types` output from Tern 1.0.4; regenerate it when targeting a newer Tern release. When the `luau` CLI is on `PATH` (or `LUAU=/path/to/luau` is set; `TERN_SIDEPULSE_REQUIRE_LUAU=1` fails instead of skipping), `tests/test_luau_harness.py` runs `window.luau` headlessly against the test drives in `tests/luau/`. `tests/test_sidepulse_contract.py` runs against SidePulse's own `program_status` implementation from the installed SidePulse or from `SIDEPULSE_SRC=<sidepulse checkout>/src` (with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1` to fail instead of skipping; CI runs it at `ad4a5217` and `7e2eff91`), and `TERN_SIDEPULSE_SLOW_TESTS=1` includes the 20 s default-limits timing test in `tests/test_e2e.py`.
 
 Artwork and demo media are rendered by `python3 scripts/render_assets.py` (requires headless Chrome, `ffmpeg` with `libx264`, and network access for the webfonts; `--check` compares the committed PNGs on the same machine; render from a checkout that is not `tern plugin link`ed, because Tern reloads the plugin on every file write). [docs/BRAND.md](docs/BRAND.md) is the brand spec, and `tests/test_site.py` keeps `README.md`, `plugin.toml`, `window.luau`, `site/`, and `.github/workflows/pages.yml` coherent.
 
