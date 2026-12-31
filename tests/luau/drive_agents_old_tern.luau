@@ -59,4 +59,27 @@ assert(leaving.state ~= "working" and leaving.notice == nil, "O2: no done notice
 info.program = "zsh"
 assert(pass().state == "exited", "O2: it ended")
 print("O2  a chat that exits mid-turn is not done")
+
+-- O3: this Tern names a program as it was typed, so agy started through an alias (`agyy`) is known by a name that
+-- starts with agy's.
+local function start(program, busy)
+	info.program, info.busy = "zsh", false
+	H.world.agents = {}
+	H.advance(15000)
+	settle(0)
+	info.program, info.busy = program, busy
+	return pass()
+end
+assert(start("agyy", true) == nil, "O3: busy from its start is not yet a session")
+info.busy = false
+local aliased = pass()
+assert(aliased ~= nil and aliased.agent == "agy" and aliased.state == "idle", "O3: at its prompt it is one, and it is agy's")
+info.program = "zsh"
+assert(pass().state == "exited", "O3: quitting ends it")
+assert(start("lazyagy", false) == nil, "O3: another program that rests while it runs is not agy")
+start("zsh", false)
+H.world.agents = { { pane = 41, state = "idle", kind = "agent", program = "agyy", host = 0, alive = true, busy = false } }
+local asleep = pass()
+assert(asleep ~= nil and asleep.agent == "agy", "O3: nor does a sleeping chat need more than that name")
+print("O3  agy under an alias")
 print("OK")

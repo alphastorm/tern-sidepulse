@@ -75,6 +75,7 @@ Keep the rest of the group as it is. SidePulse then lists the integration as dis
 - agy on an attached remote host is always reported from Tern: SidePulse's hook on this Mac never sees it.
 - With the hook off, agy sessions outside Tern have no row. Neither have one-shot commands such as `agy -p` and `agy update`, nor a chat that goes on in agy's shared server after you close its window.
 - Tern 1.0.8 and older tell plugins less about agy's own interface: only whether it is busy, and whether its pane has something you have not seen. There, an approval shows as waiting while you look at another pane and as working while you look at it, a stopped turn reads as done, and changes can take 5 s. Tern's source after 1.0.8 passes on agy's exact state. agy as a Tern chat is exact on both.
+- Tern 1.0.8 and older also give plugins a command as you typed it. If you start agy's own interface through a shell alias, begin its name with `agy` (`agyy`), or the session has no row. Tern's source after 1.0.8 recognizes agy under any name.
 
 ## Requirements
 

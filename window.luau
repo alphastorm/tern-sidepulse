@@ -25,7 +25,6 @@ local MAX_HOST_KEY_BYTES = 128
 local MAX_SNAPSHOT_BYTES = 192 * 1024
 local MAX_BACKOFF_MS = 30000
 local SURFACE_OPTS = { nodes = 1, depth = 1 } -- the cheapest documented header query; never max_chars alone
-local AGY_PROGRAMS = { agy = true, antigravity = true } -- the command, and the executable its launcher starts
 
 local PYTHON_CANDIDATES = {
 	"/opt/homebrew/bin/python3",
@@ -275,6 +274,13 @@ local function read_labels(cx: WindowCx, panes: { any }): { [number]: { text: st
 	return labels
 end
 
+-- Whether a program is agy: its command, an alias that starts with it (Tern names a program as it was typed), or the
+-- executable its launcher starts.
+local function names_agy(program: any): boolean
+	local name = str(program) or ""
+	return name:sub(1, 3) == "agy" or name == "antigravity"
+end
+
 -- Which agent a listed row runs, or nil when it is not a session. Tern draws every other agent's chat (`tern acp`)
 -- with OMP's surface role, so those are told apart first: by the session Tern names in the row (`<agent>:<session>`,
 -- newer than 1.0.8; only the agent is used), else by the chat's own surface id, whose title is the agent's name. Any
@@ -296,14 +302,14 @@ local function classify(row: any, surface: any, known: Session?): string?
 	if known ~= nil then
 		return known.agent
 	end
-	if AGY_PROGRAMS[str(row.program) or ""] then
+	if names_agy(row.program) then
 		return "agy"
 	end
 	return if row.program == "omp" and row.busy == false then "omp" else nil
 end
 
 local function runs_agy(info: any): boolean
-	return AGY_PROGRAMS[str(info.program) or ""] == true or AGY_PROGRAMS[str(info.foreground_program) or ""] == true
+	return names_agy(info.program) or names_agy(info.foreground_program)
 end
 
 -- What agy's own interface is doing, or nil while its pane holds no session. Tern does not list an agy typed into a
