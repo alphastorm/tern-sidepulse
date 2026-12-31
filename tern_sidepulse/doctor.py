@@ -14,7 +14,7 @@ from pathlib import Path
 from . import PROTOCOL_SCHEMA, VERSION
 from .client import CoordinatorUnavailable, Settings, request
 from .coordinator import parse_diag
-from .paths import DOCTOR_NAME, MAX_SOCKET_PATH_BYTES, PLUGIN_ID, SOCKET_NAME, TEMP_SOCKET_SUFFIX_MAX, ensure_private_dir, sidepulse_state_dirs
+from .paths import DOCTOR_NAME, MAX_SOCKET_PATH_BYTES, PLUGIN_ID, SOCKET_NAME, TEMP_SOCKET_SUFFIX_MAX, agy_hooks_path, ensure_private_dir, sidepulse_state_dirs
 from .storage import is_disabled, load_identity
 
 LEVELS = {"ok": 0, "warn": 1, "error": 2}
@@ -119,6 +119,9 @@ def run_doctor(settings: Settings, window_diag: dict | None = None, window_key: 
             _check(checks, "receiver_rejections", "warn", f"SidePulse rejected {transport['rejected']} report(s)", "see coordinator.log; a SidePulse or tern-sidepulse update may be needed")
     else:
         _check(checks, "receiver", "ok", f"{present} (no coordinator running)")
+    left = status.get("agy_left_to_sidepulse") if status is not None else 0
+    if left:
+        _check(checks, "agy", "warn", f"{left} agy session(s) left to SidePulse's own hook, which cannot see an approval, a stopped turn or a closed chat", f"to report agy from Tern instead, set \"enabled\": false in the \"sidepulse\" group of {agy_hooks_path()}")
     for directory in sidepulse_state_dirs():
         _check(checks, "sidepulse_state", "ok" if directory.is_dir() else "warn", str(directory), None if directory.is_dir() else "install SidePulse")
         break

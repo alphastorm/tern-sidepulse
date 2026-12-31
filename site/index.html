@@ -6,14 +6,14 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#060809">
 <title>tern-sidepulse — your Oh My Pi (OMP) sessions in Tern, on SidePulse</title>
-<meta name="description" content="Keep running Oh My Pi (OMP) inside Tern. tern-sidepulse shows each OMP session in your open Tern windows, local and remote, as its own row on SidePulse: working, waiting, done, failed.">
+<meta name="description" content="Keep running Oh My Pi (OMP) and Antigravity (agy) inside Tern. tern-sidepulse shows each session in your open Tern windows, local and remote, as its own row on SidePulse: working, waiting, done, failed.">
 <link rel="canonical" href="https://alphastorm.github.io/tern-sidepulse/">
 <link rel="preload" href="fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="tern-sidepulse — your Oh My Pi (OMP) sessions in Tern, on SidePulse">
-<meta property="og:description" content="Keep running Oh My Pi (OMP) inside Tern. tern-sidepulse shows each OMP session in your open Tern windows, local and remote, as its own row on SidePulse: working, waiting, done, failed.">
+<meta property="og:description" content="Keep running Oh My Pi (OMP) and Antigravity (agy) inside Tern. tern-sidepulse shows each session in your open Tern windows, local and remote, as its own row on SidePulse: working, waiting, done, failed.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://alphastorm.github.io/tern-sidepulse/">
 <meta property="og:image" content="https://alphastorm.github.io/tern-sidepulse/og.png">
@@ -26,7 +26,7 @@
  "name": "tern-sidepulse",
  "applicationCategory": "DeveloperApplication",
  "operatingSystem": "macOS",
- "description": "Show the OMP sessions in your Tern windows on SidePulse: working, waiting, done, failed.",
+ "description": "Show the OMP and Antigravity (agy) sessions in your Tern windows on SidePulse: working, waiting, done, failed.",
  "url": "https://alphastorm.github.io/tern-sidepulse/",
  "codeRepository": "https://github.com/alphastorm/tern-sidepulse",
  "license": "https://github.com/alphastorm/tern-sidepulse/blob/main/LICENSE"}
@@ -53,7 +53,7 @@
     <div>
       <p class="eyebrow">Tern window plugin · <span class="nowrap"><span class="kin" aria-hidden="true"></span> Oh My Pi sessions</span></p>
       <h1><span class="line">Your OMP sessions in Tern.</span> <span class="line accent">On SidePulse.</span></h1>
-      <p class="lede">Keep running Oh My Pi inside Tern. tern-sidepulse watches the OMP panes in your open Tern windows, local and remote, and reports one row per session to SidePulse — working, waiting for input, completed, failed, or idle, named after its tab or pane — so the LEDs and the menu bar tell you when a session needs you. The plugin never reads a transcript, submits a prompt, approves an action, or changes a window layout.</p>
+      <p class="lede">Keep running Oh My Pi and Antigravity (<code>agy</code>) inside Tern. tern-sidepulse watches their panes in your open Tern windows, local and remote, and reports one row per session to SidePulse — working, waiting for input, completed, failed, or idle, named after its tab or pane — so the LEDs and the menu bar tell you when a session needs you. The plugin never reads a transcript, submits a prompt, approves an action, or changes a window layout.</p>
       <div class="actions">
         <a class="cta" href="#install">Get started</a>
         <a class="cta secondary" href="https://github.com/alphastorm/tern-sidepulse/releases/latest">Latest release</a>
@@ -80,9 +80,9 @@
         <p class="eyebrow">What you see</p>
         <h2>One row per session, the most urgent on the LEDs.</h2>
       </div>
-      <p>Each OMP session visible in your open Tern windows, including sessions on attached remote hosts, appears as its own row in SidePulse's Agents list, named after its tab or pane. SidePulse drives the LEDs from the highest-priority state across your monitored agents; your configured animations apply.</p>
+      <p>Each OMP or agy session visible in your open Tern windows, including sessions on attached remote hosts, appears as its own row in SidePulse's Agents list, named after its tab or pane. SidePulse drives the LEDs from the highest-priority state across your monitored agents; your configured animations apply.</p>
     </div>
-    <ul class="states" aria-label="OMP conditions and SidePulse statuses">
+    <ul class="states" aria-label="Session conditions and SidePulse statuses">
       <li>
         <div class="state-visual">
           <div class="edge" aria-hidden="true"><div class="leds" data-prog="cyan-roll"><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span></div></div>
@@ -125,7 +125,8 @@
       </li>
     </ul>
 
-    <p class="small measure">When an OMP session ends (OMP exits, its block or tab closes, or OMP leaves a pane that stays open), its row moves to SidePulse's recent sessions. Losing a host connection, disabling the plugin, or closing the last window clears the row within about 20 s. Multiple Tern windows viewing the same session deduplicate into one row on SidePulse (up to 32 rows, most urgent first).</p>
+    <p class="small measure">When a session ends (the agent exits, its block or tab closes, or the agent leaves a pane that stays open), its row moves to SidePulse's recent sessions. Losing a host connection, disabling the plugin, or closing the last window clears the row within about 20 s. Multiple Tern windows viewing the same session deduplicate into one row on SidePulse (up to 32 rows, most urgent first).</p>
+    <p class="small measure">SidePulse can also watch agy through its own hook, which cannot see an approval, a stopped turn, or a closed chat. While that hook is on, this plugin leaves agy on this Mac to it; <a href="https://github.com/alphastorm/tern-sidepulse#antigravity-agy">turn it off</a> to report agy from Tern.</p>
   </div>
 </section>
 
@@ -142,7 +143,7 @@
       <li>
         <span class="node"><code>window.luau</code></span>
         <span class="where">each Tern window</span>
-        <p>Observes <code>cx.agents:list()</code> every 5 s and on agent events. Keeps OMP panes on connected hosts whose surface role starts with <code>omp.</code>; sends a complete snapshot with tab or pane labels.</p>
+        <p>Observes agents every 5 s and on agent events. Keeps OMP, agy, and Tern's other agent chats on connected hosts; sends a complete snapshot with tab or pane labels.</p>
       </li>
       <li>
         <span class="node"><code>bridge.py</code></span>
@@ -157,7 +158,7 @@
       <li class="handoff">
         <span class="node"><code>program-status.sock</code></span>
         <span class="where">SidePulse service</span>
-        <p>Receives one <code>program_status</code> report per OMP session (salted scope hash, state, and label) over a private local socket.</p>
+        <p>Receives one <code>program_status</code> report per session (salted scope hash, state, and label) over a private local socket.</p>
       </li>
     </ol>
     <p class="small section-note">Full detail: <a href="https://github.com/alphastorm/tern-sidepulse#how-it-works">How it works</a> · <a href="https://github.com/alphastorm/tern-sidepulse/blob/main/docs/compatibility.md">compatibility and the SidePulse wire contract</a>.</p>
@@ -169,17 +170,17 @@
     <div class="section-head">
       <div>
         <p class="eyebrow">Private by design</p>
-        <h2>Six agent fields in, hashed scopes out.</h2>
+        <h2>A few status fields in, hashed scopes out.</h2>
       </div>
       <p>The plugin never reads working directories, model names, prompts, assistant text, tool arguments, or transcript paths. SidePulse reports carry salted scope hashes rather than host keys or pane ids, and setting <code>"labels": false</code> in <code>config.json</code> stops sending tab and pane titles to SidePulse.</p>
     </div>
     <ul class="grid three">
-      <li><h3>Reads six agent fields, never transcripts</h3><p><code>pane</code>, <code>state</code>, <code>kind</code>, <code>program</code>, <code>host</code>, <code>alive</code> from each agent row, plus host keys, each pane's <code>surface.role</code>, and tab or pane titles. Labels go only to SidePulse (unless <code>"labels": false</code> is set) and never to logs, status, or disk (<a href="https://github.com/alphastorm/tern-sidepulse/blob/main/tests/test_privacy.py"><code>tests/test_privacy.py</code></a>).</p></li>
+      <li><h3>Reads status fields, never transcripts</h3><p>Which program a pane runs, what it says it is doing, and whether it is alive, plus host keys and tab or pane titles; <a href="https://github.com/alphastorm/tern-sidepulse/blob/main/SECURITY.md#scope">every field is listed</a>. Labels go only to SidePulse (unless <code>"labels": false</code> is set) and never to logs, status, or disk (<a href="https://github.com/alphastorm/tern-sidepulse/blob/main/tests/test_privacy.py"><code>tests/test_privacy.py</code></a>).</p></li>
       <li><h3>Salted scopes and local sockets</h3><p>Host keys never appear outside coordinator memory, and pane ids and host keys never leave the Mac: each row's SidePulse scope and <code>program-scopes.json</code> hold salted SHA-256 hashes only. Only if you configured a SidePulse relay or phone link does SidePulse forward labels, as it does Claude and Codex titles.</p></li>
       <li><h3>Private local files and sockets</h3><p><code>~/.local/state/tern-sidepulse</code> has mode <code>0700</code>; ownership is checked and symlinks are refused. Runtime, ledger, and state files are written with mode <code>0600</code>.</p></li>
       <li><h3>Bounded requests and state</h3><p>Window snapshots are budgeted to 192 KiB and coordinator requests are capped at 1 MiB across at most 32 concurrent connections. State is capped at 64 windows, 512 panes per window, and 32 delivered SidePulse rows.</p></li>
       <li><h3>Isolated helper execution</h3><p>Argument vectors, never a shell; <code class="nowrap">-I -S</code> isolation and a 4 s timeout. Failed calls back off at <code>500 · 2ⁿ</code> ms, capped at 30 s.</p></li>
-      <li><h3>Remote hosts need nothing installed</h3><p>No SidePulse, no helper, and no service on a remote host. OMP sessions are observed through the open Tern window connected to that host.</p></li>
+      <li><h3>Remote hosts need nothing installed</h3><p>No SidePulse, no helper, and no service on a remote host. Sessions are observed through the open Tern window connected to that host.</p></li>
     </ul>
     <p class="small section-note">Read the <a href="https://github.com/alphastorm/tern-sidepulse#privacy-and-hardening">privacy and hardening details</a> · <a href="https://github.com/alphastorm/tern-sidepulse/blob/main/SECURITY.md">security policy</a>.</p>
   </div>
@@ -190,9 +191,9 @@
     <div class="section-head">
       <div>
         <p class="eyebrow">One-time setup</p>
-        <h2>Install once, then plain <code>omp</code>.</h2>
+        <h2>Install once, then plain <code>omp</code> and <code>agy</code>.</h2>
       </div>
-      <p>Install a copy or link a checkout. The next window snapshot picks up existing OMP sessions; nothing needs restarting.</p>
+      <p>Install a copy or link a checkout. The next window snapshot picks up existing sessions; nothing needs restarting.</p>
     </div>
     <div class="setup-wrap">
       <aside class="setup-aside" aria-label="Requirements and guides">
@@ -228,7 +229,7 @@ tern plugin reload tern-sidepulse</code></pre></div>
         </li>
         <li>
           <h3>Watch SidePulse</h3>
-          <p>Check SidePulse's menu-bar Agents list, or run <code>sidepulse status</code> when running headless. Each OMP session in your open Tern windows appears as its own row from origin <code>Tern</code>, labelled by its tab or pane title (<code>OMP in Tern</code> when unlabelled or when <code>"labels": false</code> is set).</p>
+          <p>Check SidePulse's menu-bar Agents list, or run <code>sidepulse status</code> when running headless. Each session in your open Tern windows appears as its own row from origin <code>Tern</code>, labelled by its tab or pane title (<code>OMP in Tern</code> or <code>Antigravity in Tern</code> when unlabelled or when <code>"labels": false</code> is set).</p>
         </li>
       </ol>
     </div>
@@ -245,9 +246,9 @@ tern plugin reload tern-sidepulse</code></pre></div>
       <p>The compatibility record names the exact versions and observations. Untested lifecycle cases stay explicit.</p>
     </div>
     <ul class="evidence">
-      <li><span class="k">Exercised</span><span class="v">Tern 1.0.4 (<code>9f6b5a5</code>) · OMP 19.8.14</span><span class="s">SidePulse revision <code>7e2eff91</code> (<code>0.2.4.dev116+g7e2eff915</code>) on macOS 27.3 (Apple Silicon): live rows carried across the SidePulse update's service restart, a session keeping its row while OMP's rewind page covers it, and a session ending while two windows show it. The 0.3.0 checks (ended sessions moving to recent sessions after an exit, a kept-open block, OMP typed into a shell, and a tab closed from the UI; bare clears for <code>tern close</code> and unlink) ran on Tern 0.9.40 and OMP 19.4.0 against <code>4ebe1a38</code>. The 0.2.0 checks (live rows, the 0.1.0-to-0.2.0 coordinator hand-off and a coordinator crash) ran on Tern 0.9.16 and OMP 18.18.7 against <code>ad4a5217</code>, the <code>inteliwear/sidepulse#72</code> merge and the oldest supported build; the 78 s sleep/wake, full Tern quit and relaunch, and remote disconnect/reconnect checks ran with <code>tern-sidepulse</code> 0.1.0 on Tern 0.9.12 against SidePulse <code>ffb1d3c2</code>, including a remote Mac Studio over Tern remoting.</span></li>
-      <li><span class="k">Automated</span><span class="v">Unit, transport, and integration suite on Python 3.10 and 3.13 in CI</span><span class="s">Plus <code>luau-lsp</code> analysis, the headless Luau 0.745 harness for <code>window.luau</code>, and the SidePulse contract test at <code>ad4a5217</code> and <code>7e2eff91</code>.</span></li>
-      <li><span class="k">Not yet exercised</span><span class="v">A remote host that stays listed but drops to a non-connected state</span><span class="s">And two windows showing the same OMP sessions when one closes, and Tern's experimental pane hibernation.</span></li>
+      <li><span class="k">Exercised</span><span class="v">Tern 1.0.8 (<code>17a8e81</code>) · OMP 19.9.1 · agy 1.6.7</span><span class="s">SidePulse revision <code>4fb9f1de</code> (<code>0.2.4.dev129+g4fb9f1de2</code>) on macOS 27.3.1 (Apple Silicon): agy as a Tern chat and in its own interface through turns, an approval, a question, a stopped turn, a subagent, and an exit, also on Tern's source after 1.0.8 (<code>f7fd42be</code>); the hand-over between SidePulse's agy hook and this plugin; and a sleeping OMP chat keeping its row across a plugin reload. The 0.3.2 checks (a session keeping its row while OMP's rewind page covers it, and one ending while two windows show it) ran on Tern 1.0.4 and OMP 19.8.14 against <code>7e2eff91</code>. The 0.3.0 checks (ended sessions moving to recent sessions after an exit, a kept-open block, OMP typed into a shell, and a tab closed from the UI; bare clears for <code>tern close</code> and unlink) ran on Tern 0.9.40 and OMP 19.4.0 against <code>4ebe1a38</code>. The 0.2.0 checks (live rows, the 0.1.0-to-0.2.0 coordinator hand-off and a coordinator crash) ran on Tern 0.9.16 and OMP 18.18.7 against <code>ad4a5217</code>, the <code>inteliwear/sidepulse#72</code> merge and the oldest supported build; the 78 s sleep/wake, full Tern quit and relaunch, and remote disconnect/reconnect checks ran with <code>tern-sidepulse</code> 0.1.0 on Tern 0.9.12 against SidePulse <code>ffb1d3c2</code>, including a remote Mac Studio over Tern remoting.</span></li>
+      <li><span class="k">Automated</span><span class="v">Unit, transport, and integration suite on Python 3.10 and 3.13 in CI</span><span class="s">Plus <code>luau-lsp</code> analysis, the headless Luau 0.745 harness for <code>window.luau</code>, and the SidePulse contract test at <code>ad4a5217</code> and <code>4fb9f1de</code>.</span></li>
+      <li><span class="k">Not yet exercised</span><span class="v">A remote host that stays listed but drops to a non-connected state</span><span class="s">And two windows showing the same sessions when one closes, and agy on a remote host.</span></li>
     </ul>
     <p class="small section-note">Timings come from socket and state-file records; an accepted report is not an LED check. Read the <a href="https://github.com/alphastorm/tern-sidepulse/blob/main/docs/compatibility.md">compatibility and contract probe</a>.</p>
   </div>
@@ -260,11 +261,11 @@ tern plugin reload tern-sidepulse</code></pre></div>
         <p class="eyebrow">A narrow job</p>
         <h2>Use something else when you want more than a status.</h2>
       </div>
-      <p>This plugin reports per-session status from the OMP panes in your open Tern windows. It is not a remote client or an always-on remote monitor.</p>
+      <p>This plugin reports per-session status from the agent panes in your open Tern windows. It is not a remote client or an always-on remote monitor.</p>
     </div>
     <ul class="alts">
       <li><span class="want">Open or answer an OMP session from your phone</span><span class="use"><a href="https://github.com/carrythroughsystems/omp-session-gateway">OMP Session Gateway</a></span></li>
-      <li><span class="want">More than 32 concurrent OMP sessions on SidePulse</span><span class="use">Capped at 32 rows (most urgent first) so SidePulse's 64-row table is not exhausted.</span></li>
+      <li><span class="want">More than 32 concurrent sessions on SidePulse</span><span class="use">Capped at 32 rows (most urgent first) so SidePulse's 64-row table is not exhausted.</span></li>
       <li><span class="want">Status for remote hosts with no Tern window open</span><span class="use">Not this — remote hosts follow open windows.</span></li>
       <li><span class="want">Tern outside macOS</span><span class="use">Not supported.</span></li>
     </ul>

@@ -1,4 +1,4 @@
--- L1-L12 from the plan, except L8: Tern replaces invalid UTF-8 during encoding.
+-- L1-L13, except L8: Tern replaces invalid UTF-8 during encoding.
 -- Each accepted snapshot is followed by a fresh fixture; L12 uses only the reconciliation clock.
 local function one_pane(pane, title, tab)
 	H.world = H.new_world()
@@ -157,9 +157,9 @@ H.world.agents = {}
 before_panes, before_tabs = H.calls.panes, H.calls.tabs
 local empty = snapshot()
 assert(#empty.observations == 0, "L10: no OMP observations remain")
-assert(H.calls.panes == before_panes and H.calls.tabs == before_tabs, "L10: empty pass makes no label API calls")
+assert(H.calls.panes == before_panes + 1 and H.calls.tabs == before_tabs, "L10: an empty pass still looks for agy's own interface, but labels nothing")
 H.complete(0, H.SNAP_OK)
-print("L10  one lookup per populated pass; zero when empty")
+print("L10  one pane list per pass; tab names only when there is something to label")
 
 -- L11: use the probed remote host shape; invalid addresses may fall back to name.
 H.world = H.new_world()
@@ -201,4 +201,15 @@ local renamed = H.payload(H.runs[1])
 assert(observation(renamed, 121).label == "After rename", "L12: next reconciliation carries renamed tab")
 H.complete(0, H.SNAP_OK)
 print("L12  renamed tab refreshes within one 5 s pass")
+
+-- L13: until a program sets a title, Tern titles its pane with the typed command line, which can hold a prompt.
+one_pane(131, 'omp "fix the login for ACME"', nil)
+H.world.panes[1].running = { line = 'omp "fix the login for ACME"', ms = 900 }
+local untitled = snapshot()
+assert(observation(untitled, 131).label == nil and untitled.diag.label_none == 1, "L13: a command line is never a label")
+H.complete(0, H.SNAP_OK)
+H.world.panes[1].title = "Login fix"
+assert(observation(snapshot(), 131).label == "Login fix", "L13: the program's own title is")
+H.complete(0, H.SNAP_OK)
+print("L13  a typed command line is never a label")
 print("OK")

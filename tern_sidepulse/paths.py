@@ -73,6 +73,12 @@ def ensure_private_dir(path: Path) -> Path:
     return path
 
 
+def agy_hooks_path() -> Path:
+    """Where agy keeps its hook groups, SidePulse's among them (upstream ``antigravity_config_path``)."""
+    override = os.environ.get("TERN_SIDEPULSE_AGY_HOOKS")
+    return Path(override).expanduser() if override else Path.home() / ".gemini" / "config" / "hooks.json"
+
+
 def sidepulse_state_dirs(home: Path | None = None) -> tuple[Path, ...]:
     """SidePulse's candidate state directories, most likely first (mirrors upstream ``candidate_state_dirs``)."""
     dirs: list[Path] = []

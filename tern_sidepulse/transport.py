@@ -1,12 +1,12 @@
-"""SidePulse program-status delivery: one row per OMP session, acknowledged by the daemon.
+"""SidePulse program-status delivery: one row per agent session, acknowledged by the daemon.
 
-Verified against SidePulse ``ad4a5217`` (inteliwear/sidepulse#72) and ``7e2eff91`` (``docs/compatibility.md``): one
+Verified against SidePulse ``ad4a5217`` (inteliwear/sidepulse#72) and ``4fb9f1de`` (``docs/compatibility.md``): one
 UTF-8 JSON ``program_status`` report per ``AF_UNIX`` connection to ``program-status.sock``, framed by closing the
 write side; the daemon answers ``{"ok": true, "seq": …, "revision": …}`` or ``{"ok": false, "error": …}``. Rows
 live only in the daemon's memory, and SidePulse's session timeout covers only its built-in integrations, so these
 rows stay until they are cleared or evicted. This transport therefore keeps a write-ahead ledger of every scope it
 may have made visible and clears each one it no longer wants, including a crashed predecessor's once a grace period
-has given every live window time to claim its rows. A row whose OMP session ended is cleared with
+has given every live window time to claim its rows. A row whose session ended is cleared with
 ``context.event_name = "SessionClosed"``, which SidePulse builds from 2026-11-18 keep in their recent-sessions list
 (earlier builds treat it as a plain clear); every other row leaves with a bare clear.
 """
@@ -25,7 +25,19 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .clock import Clock
-from .reducer import BLOCKED_ERROR, COMPLETED, IDLE_READY, MODE_PRIORITY, WAITING_FOR_INPUT, WORKING, Row, RowKey
+from .reducer import (
+    AGENT_ACP,
+    AGENT_AGY,
+    AGENT_OMP,
+    BLOCKED_ERROR,
+    COMPLETED,
+    IDLE_READY,
+    MODE_PRIORITY,
+    WAITING_FOR_INPUT,
+    WORKING,
+    Row,
+    RowKey,
+)
 from .storage import write_atomic
 
 NAME = "program_status"
@@ -39,7 +51,12 @@ STATE_FOR_MODE = {
 }
 ACTIVE_MODES = frozenset({WORKING, WAITING_FOR_INPUT, BLOCKED_ERROR})
 SCOPE_PREFIX = "tern-sidepulse-"
-UNLABELLED = "OMP in Tern"
+# What SidePulse calls each agent (it names and draws a row by ``provider``), and the row's name without a label.
+PROVIDERS = {
+    AGENT_OMP: ("omp", "OMP in Tern"),
+    AGENT_AGY: ("antigravity", "Antigravity in Tern"),
+    AGENT_ACP: ("acp", "Agent in Tern"),
+}
 MAX_ROWS = 32  # SidePulse keeps 64 rows across every provider and silently evicts the least recently updated
 TICK_BUDGET_SECONDS = 0.3
 DRAIN_BUDGET_SECONDS = 2.0  # how long an exiting coordinator keeps clearing rows
@@ -68,12 +85,13 @@ def scope_for_key(salt: str, key: RowKey) -> str:
 def report_for(row: Row, scope: str, labels: bool) -> dict:
     """One row's report. ``title_source: "session"`` lets a renamed tab replace the title; an empty title stops
     the daemon from carrying an earlier label forward when a row loses its label or labels are turned off."""
-    context = {"provider": "omp", "origin": "Tern", "session_id": scope[len(SCOPE_PREFIX):], "title_source": "session"}
+    provider, unlabelled = PROVIDERS[row.agent]
+    context = {"provider": provider, "origin": "Tern", "session_id": scope[len(SCOPE_PREFIX):], "title_source": "session"}
     if labels and row.label:
         context["title"] = row.label
     else:
         context["title"] = ""
-        context["display_name"] = UNLABELLED
+        context["display_name"] = unlabelled
     return {"v": 1, "type": NAME, "scope": scope, "status": {"state": STATE_FOR_MODE[row.mode]}, "context": context}
 
 

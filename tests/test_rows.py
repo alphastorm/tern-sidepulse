@@ -10,34 +10,37 @@ OTHER = {"parent_pid": 4242, "window_key": "2"}
 
 
 class RowReductionTest(unittest.TestCase):
+    @staticmethod
+    def seen(mode: str, order: int, label: str | None = None, host: str = "local", agent: str = "omp"):
+        return Observation("1", "working", host=host, label=label, agent=agent), mode, order
+
     def test_same_key_keeps_highest_priority_mode(self):
-        contributions = [
-            (("local", "1"), "completed", 1, None),
-            (("local", "1"), "working", 2, None),
-            (("local", "1"), "waiting_for_input", 3, None),
-            (("local", "1"), "idle_ready", 4, None),
-        ]
+        contributions = [self.seen("completed", 1), self.seen("working", 2), self.seen("waiting_for_input", 3), self.seen("idle_ready", 4)]
         for items in (contributions, reversed(contributions)):
             self.assertEqual(reduce_rows(items), (Row("local", "1", "waiting_for_input", None),))
 
     def test_label_from_newest_contribution_with_label(self):
-        contributions = [
-            (("local", "1"), "idle_ready", 9, "Newest"),
-            (("local", "1"), "working", 2, "Older"),
-        ]
-        self.assertEqual(reduce_rows(contributions), (Row("local", "1", "working", "Newest"),))
+        self.assertEqual(
+            reduce_rows([self.seen("idle_ready", 9, "Newest"), self.seen("working", 2, "Older")]),
+            (Row("local", "1", "working", "Newest"),),
+        )
 
     def test_newest_without_label_keeps_older_label(self):
-        self.assertEqual(reduce_rows([
-            (("local", "1"), "working", 2, "Known"),
-            (("local", "1"), "idle_ready", 9, None),
-        ]), (Row("local", "1", "working", "Known"),))
+        self.assertEqual(
+            reduce_rows([self.seen("working", 2, "Known"), self.seen("idle_ready", 9)]),
+            (Row("local", "1", "working", "Known"),),
+        )
+
+    def test_agent_from_newest_contribution(self):
+        contributions = [self.seen("working", 2, agent="omp"), self.seen("idle_ready", 9, agent="agy")]
+        for items in (contributions, reversed(contributions)):
+            self.assertEqual(reduce_rows(items), (Row("local", "1", "working", None, "agy"),))
 
     def test_same_pane_two_hosts_two_rows(self):
-        self.assertCountEqual(reduce_rows([
-            (("local", "1"), "working", 1, "Here"),
-            (("remote", "1"), "completed", 2, "There"),
-        ]), [Row("local", "1", "working", "Here"), Row("remote", "1", "completed", "There")])
+        self.assertCountEqual(
+            reduce_rows([self.seen("working", 1, "Here"), self.seen("completed", 2, "There", host="remote")]),
+            [Row("local", "1", "working", "Here"), Row("remote", "1", "completed", "There")],
+        )
 
 
 class LabelSanitizerTest(unittest.TestCase):

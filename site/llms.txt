@@ -1,6 +1,6 @@
 # tern-sidepulse
 
-A macOS Tern window plugin that shows each Oh My Pi (OMP) session in your open Tern windows as its own row on SidePulse (working, waiting, done, failed, idle), named by tab or pane title (`"labels": false` in `config.json` uses `OMP in Tern`) over SidePulse's `program-status.sock` protocol.
+A macOS Tern window plugin that shows each Oh My Pi (OMP) and Antigravity CLI (agy) session in your open Tern windows as its own row on SidePulse (working, waiting, done, failed, idle), named by tab or pane title (`"labels": false` in `config.json` uses `OMP in Tern` or `Antigravity in Tern`) over SidePulse's `program-status.sock` protocol.
 
 Canonical URL: https://alphastorm.github.io/tern-sidepulse/
 

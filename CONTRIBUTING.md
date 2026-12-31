@@ -37,7 +37,7 @@ luau-lsp analyze --definitions=types/tern.d.luau window.luau
 The SidePulse contract test (`python3 -B -m unittest tests.test_sidepulse_contract`) drives SidePulse's own
 program-status server from the installed SidePulse (`~/.local/share/sidepulse/venv`) or from a checkout named by
 `SIDEPULSE_SRC=<sidepulse checkout>/src`, and skips when neither is available. CI runs it against
-`inteliwear/sidepulse` at `ad4a5217` (the oldest supported build, the #72 merge) and at `7e2eff91` (the latest
+`inteliwear/sidepulse` at `ad4a5217` (the oldest supported build, the #72 merge) and at `4fb9f1de` (the latest
 exercised) with `TERN_SIDEPULSE_REQUIRE_CONTRACT=1`. Set `TERN_SIDEPULSE_SLOW_TESTS=1` to include the 20 s
 default-limits timing test in `tests/test_e2e.py`.
 
@@ -61,15 +61,13 @@ default-limits timing test in `tests/test_e2e.py`.
 
 1. **Standard library only**: do not add third-party Python packages, external runtime tools, or network calls.
 2. **Privacy invariants (`tests/test_privacy.py`, `tests/test_rows.py`, `tests/test_transport.py`)**: the window
-   observer (`window.luau`) reads only `pane`, `state`, `kind`, `program`, `host`, and `alive` from `cx.agents:list()`;
-   `id`, `state`, `panes`, `kind`, `address`, and `name` from `cx.hosts:list()`; `surface.role` from
-   `cx.session:surface(pane, {nodes = 1, depth = 1})`; and, at most once per 5 s pass when the window has at least one
-   OMP pane, `pane`, `tab`, and `title` from `cx.session:panes()` and `id` and `name` from `cx.session:tabs()`. Labels
-   come only from user-given tab names (`TabInfo.name`) and OMP panes' own `PaneInfo.title` (never `TabInfo.title`),
-   and the plugin never reads working directories (`cwd`), model names, commands, prompts, assistant text, tool
-   arguments, or transcript paths. By default, sanitized labels are sent only to SidePulse in `program_status` reports
+   observer (`window.luau`) reads only the fields that [`SECURITY.md`](SECURITY.md#scope) lists from Tern's agent, host,
+   surface, pane, and tab records. Labels come only from user-given tab names (`TabInfo.name`) and the session pane's
+   own `PaneInfo.title` (never `TabInfo.title`), and the plugin never reads working directories (`cwd`), model names,
+   commands beyond the program's name, prompts, assistant text, tool arguments, or transcript paths, and never keeps or
+   sends the session id in `acp_session`. By default, sanitized labels are sent only to SidePulse in `program_status` reports
    (`context.title`), and setting `"labels": false` in `<plugin data dir>/config.json` sends `"title": ""` and
-   `"display_name": "OMP in Tern"` instead. A clear carries no context, or only `context.event_name` (`SessionClosed`)
+   a fixed `"display_name"` per agent (such as `"OMP in Tern"`) instead. A clear carries no context, or only `context.event_name` (`SessionClosed`)
    for a session that ended. Host keys never appear outside coordinator memory, and pane ids and host
    keys never leave the Mac: SidePulse scopes (`tern-sidepulse-<24 hex>`), `context.session_id`, and the write-ahead
    scope ledger (`program-scopes.json`) hold only salted `sha256(install_id NUL host NUL pane)[:24]` hashes (`install_id`
@@ -78,7 +76,7 @@ default-limits timing test in `tests/test_e2e.py`.
    `program-scopes.json`, a rejected report logs fixed text only (never SidePulse's error string), and `doctor.json`
    filters window diagnostics to allow-listed integer counters.
 3. **Exact versions in documentation**: compatibility and behavior claims in `README.md` and
-   [`docs/compatibility.md`](docs/compatibility.md) name the exact Tern, OMP, SidePulse, and macOS versions they were
+   [`docs/compatibility.md`](docs/compatibility.md) name the exact Tern, OMP, agy, SidePulse, and macOS versions they were
    exercised against, and never describe a local socket write or acknowledged report as physical LED output.
 
 ## Brand, media, and public site

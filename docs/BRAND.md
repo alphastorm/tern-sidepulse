@@ -1,7 +1,7 @@
 # tern-sidepulse — brand spec
 
 Identity for `alphastorm/tern-sidepulse`: the [Tern](https://stencil.so/tern) window plugin that puts the
-[OMP](https://github.com/can1357/oh-my-pi) sessions visible in your Tern windows on
+[OMP](https://github.com/can1357/oh-my-pi) and Antigravity (agy) sessions visible in your Tern windows on
 [SidePulse](https://github.com/inteliwear/sidepulse), as the LEDs and menu-bar status you already watch.
 
 **Brand sibling of [OMP Session Gateway](https://github.com/carrythroughsystems/omp-session-gateway),
@@ -26,9 +26,9 @@ One name, used everywhere the user types or reads it:
   sessions on SidePulse.* Spell out "Oh My Pi" before using "OMP" on any surface that can be read standalone.
 - Category: **Tern window plugin**.
 - Headline: **Your OMP sessions in Tern. On SidePulse.** Two sentences; the second is set in Pane sky on
-  branded artwork and the site hero.
-- Sub line (the `plugin.toml` description and the GitHub About text): *Show the OMP sessions in your Tern
-  windows on SidePulse: working, waiting, done, failed.*
+  branded artwork and the site hero. It names OMP alone: the family's agent leads, and the text below it names agy.
+- Sub line (the `plugin.toml` description and the GitHub About text): *Show the OMP and Antigravity
+  (agy) sessions in your Tern windows on SidePulse: working, waiting, done, failed.*
 - Palette commands are `tern-sidepulse: doctor`, `tern-sidepulse: resync`, `tern-sidepulse: disable` and
   `tern-sidepulse: enable`. "SidePulse bridge" is retired as a name; `bridge.py` stays because it is a file,
   not a brand.

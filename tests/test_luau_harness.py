@@ -8,7 +8,7 @@ from tests.helpers import ROOT, short_tmpdir
 
 
 class LuauHarnessTest(unittest.TestCase):
-    def _run_drive(self, drive: str) -> None:
+    def _run_drive(self, drive: str, prelude: str = "") -> None:
         configured = os.environ.get("LUAU")
         luau = shutil.which(configured or "luau")
         if luau is None:
@@ -27,6 +27,8 @@ class LuauHarnessTest(unittest.TestCase):
             chunk = f"-- @@ part: {name} starts at line {start}\n" + part.read_text(encoding="utf-8")
             if not chunk.endswith("\n"):
                 chunk += "\n"
+            if prelude and part.name == "harness.luau":
+                chunk += prelude + "\n"
             chunks.append(chunk)
             offsets.append(f"{name}: line {start}")
             next_line += chunk.count("\n")
@@ -54,6 +56,12 @@ class LuauHarnessTest(unittest.TestCase):
 
     def test_session_exits(self):
         self._run_drive("drive_exits.luau")
+
+    def test_agy_and_other_agents(self):
+        self._run_drive("drive_agents.luau")
+
+    def test_agy_on_a_tern_without_program_status(self):
+        self._run_drive("drive_agents_old_tern.luau", prelude="H.unknown_events.status_changed = true")
 
 
 if __name__ == "__main__":

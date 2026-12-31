@@ -14,7 +14,7 @@ from typing import Callable
 
 from .coordinator import Coordinator, ProtocolError, crash_site, decode_request
 from .limits import Limits
-from .paths import LEDGER_NAME, LOCK_NAME, SOCKET_NAME, ensure_private_dir
+from .paths import LEDGER_NAME, LOCK_NAME, SOCKET_NAME, agy_hooks_path, ensure_private_dir
 
 RESPONSE_TIMEOUT = 0.5
 MAX_CONNECTIONS = 32
@@ -208,6 +208,7 @@ def run_coordinator(
     labels: bool,
 ) -> int:
     """Lock first; everything that may write to disk or SidePulse happens under the lock."""
+    from .agy import AgyHook
     from .clock import Clock
     from .storage import BoundedLog, is_disabled, load_identity, set_disabled
     from .transport import SidePulseTransport
@@ -242,6 +243,7 @@ def run_coordinator(
             disabled=is_disabled(data_dir),
             persist_disabled=lambda flag: set_disabled(data_dir, flag),
             log=log,
+            agy_hooked=AgyHook(agy_hooks_path()).active,
         )
         server = Server(coordinator, runtime, limits, log, lock_fd=lock_fd)
         if early_stop:

@@ -14,6 +14,7 @@ local H = {
 	encoded = {}, -- encoded stdin -> payload
 	calls = { panes = 0, tabs = 0 },
 	spawn_fail = false,
+	unknown_events = {}, -- event names this Tern refuses; a prelude fills it before window.luau registers
 }
 
 function H.new_world()
@@ -21,6 +22,7 @@ function H.new_world()
 		hosts = { { id = 0, kind = "local", state = "connected", panes = {} } },
 		agents = {},
 		roles = {},
+		surfaces = {}, -- pane -> {id, title, role}, for a surface that is more than a role
 		panes = {},
 		tabs = {},
 		fail = { panes = false, tabs = false, encode = false },
@@ -102,6 +104,9 @@ local tern = {
 		return {}
 	end,
 	on = function(name, cb)
+		if H.unknown_events[name] then
+			error("tern.on: unknown window event `" .. name .. "`")
+		end
 		H.handlers[name] = cb
 	end,
 	command = function(def)
@@ -159,11 +164,22 @@ cx.agents = { list = function(_self) return H.world.agents end }
 cx.hosts = { list = function(_self) return H.world.hosts end }
 cx.session = {
 	surface = function(_self, pane, _opts)
+		if H.world.surfaces[pane] ~= nil then
+			return { surface = H.world.surfaces[pane] }
+		end
 		local role = H.world.roles[pane]
 		if role == nil then
 			return nil
 		end
 		return { surface = { id = pane, role = role, mode = "normal" } }
+	end,
+	pane = function(_self, id)
+		for _, info in ipairs(H.world.panes) do
+			if info.pane == id then
+				return info
+			end
+		end
+		return nil
 	end,
 	panes = function(_self)
 		H.calls.panes += 1

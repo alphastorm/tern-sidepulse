@@ -37,7 +37,7 @@ WORKFLOW = ROOT / ".github/workflows/pages.yml"
 NAME = "tern-sidepulse"
 COMMANDS = ("doctor", "resync", "disable", "enable")
 DISCLAIMER = "Community project; not affiliated with or endorsed by the Oh My Pi, Tern, or SidePulse maintainers."
-SUB_LINE = "Show the OMP sessions in your Tern windows on SidePulse: working, waiting, done, failed."
+SUB_LINE = "Show the OMP and Antigravity (agy) sessions in your Tern windows on SidePulse: working, waiting, done, failed."
 # Built by concatenation so this file never matches its own retired-name scan.
 RETIRED = ("SidePulse " + "bridge", "SidePulse " + "for OMP")
 BADGE_VALUES = {"70B3F7", "1C232B"}

@@ -15,11 +15,29 @@ from typing import NoReturn
 
 from tests.helpers import ROOT, FakeClock, short_tmpdir
 
+from tern_sidepulse.agy import AgyHook
 from tern_sidepulse.reducer import Row
 from tern_sidepulse.transport import SidePulseTransport, ScopeLedger, exchange, scope_for
 
 FIXTURE = ROOT / "tests" / "fixtures" / "sidepulse_server.py"
 SALT = "contract-install"
+# SidePulse's own installer for its agy hook, when this build has one (from 2026-11-19). Its Codex installer imports
+# tomlkit, which a bare interpreter lacks and the agy one never touches.
+INSTALL_AGY_HOOK = """
+import sys, types
+from pathlib import Path
+sys.path[:0] = sys.argv[2:]
+try:
+    import tomlkit
+except ImportError:
+    sys.modules["tomlkit"] = types.ModuleType("tomlkit")
+import sidepulse.install
+install = getattr(sidepulse.install, "configure_antigravity_hooks", None)
+if install is None:
+    sys.exit(3)
+target = Path(sys.argv[1])
+install(log_path=target.with_name("antigravity.jsonl"), config_path=target)
+"""
 
 
 def sidepulse_command() -> list[str] | None:
@@ -75,11 +93,11 @@ class SidePulseServer:
                 self.proc.kill()
                 self.proc.communicate()
 
-    def rows(self) -> dict[str, dict]:
+    def rows(self, provider: str = "omp") -> dict[str, dict]:
         """The daemon's own presentation of our rows, keyed by the session id we sent."""
         snapshot = exchange(self.path, json.dumps({"v": 1, "type": "get_state"}).encode("utf-8"), 2.0)["snapshot"]
         statuses = snapshot["statuses"] + snapshot.get("stale_statuses", [])
-        return {status["session_id"]: status for status in statuses if status.get("provider") == "omp"}
+        return {status["session_id"]: status for status in statuses if status.get("provider") == provider}
 
 
 def key(pane: str, host: str = "local") -> str:
@@ -142,6 +160,39 @@ class SidePulseContractTest(unittest.TestCase):
         t.tick()
         self.assertEqual(self.server.rows(), {})
         self.assertEqual(ScopeLedger(self.tmp / "program-scopes.json").scopes, set())
+
+    def test_agy_row(self):
+        t = self.transport()
+        t.publish([Row("local", "1", "waiting_for_input", "Fix the parser", "agy"), Row("local", "2", "working", None, "agy")])
+        t.tick()
+        self.assertEqual(t.to_dict()["rejected"], 0)
+        self.assertEqual(self.server.rows(), {}, "never shown as OMP")
+        rows = self.server.rows("antigravity")
+        self.assertEqual((rows[key("1")]["mode"], rows[key("1")]["origin"]), ("waiting_for_input", "Tern"))
+        self.assertTrue(rows[key("1")]["display_name"].startswith("Fix the parser"))
+        self.assertEqual(rows[key("2")]["display_name"], "Antigravity in Tern")
+
+    def test_sidepulse_agy_hook_is_seen_and_stays_off_when_turned_off(self):
+        command = sidepulse_command()
+        assert command is not None  # setUp started the server with it
+        config = self.tmp / "hooks.json"
+
+        def install() -> None:
+            result = subprocess.run([command[0], "-I", "-c", INSTALL_AGY_HOOK, str(config), *command[4:]], capture_output=True, text=True, timeout=30)
+            if result.returncode == 3:
+                self.skipTest("this SidePulse has no agy hook")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        hook = AgyHook(config)
+        self.assertFalse(hook.active(), "no hooks.json, no hook")
+        install()
+        self.assertTrue(hook.active(), "SidePulse's installer writes the group this plugin looks for")
+        groups = json.loads(config.read_text(encoding="utf-8"))
+        groups["sidepulse"]["enabled"] = False
+        config.write_text(json.dumps(groups), encoding="utf-8")
+        self.assertFalse(hook.active())
+        install()
+        self.assertFalse(hook.active(), "a SidePulse update leaves a hook that is off alone")
 
     def test_labels_off(self):
         t = self.transport(labels=False)
