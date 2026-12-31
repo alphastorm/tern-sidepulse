@@ -1,4 +1,4 @@
-"""Tern observations → per-pane rows (mode + label)."""
+"""Tern observations → per-pane rows (agent + mode + label)."""
 from __future__ import annotations
 
 import re
@@ -25,6 +25,12 @@ ENDED_STATES = frozenset({"exited", "closed"})
 WITHDRAWN_STATES = ENDED_STATES | {"unknown"}
 KNOWN_STATES = frozenset({STATE_WORKING, STATE_WAITING, STATE_IDLE}) | WITHDRAWN_STATES
 
+# The agent a session runs, as the window names it; an observation without one is OMP's.
+AGENT_OMP = "omp"
+AGENT_AGY = "agy"
+AGENT_ACP = "acp"  # any other agent Tern shows as a chat
+AGENTS = frozenset({AGENT_OMP, AGENT_AGY, AGENT_ACP})
+
 NOTICE_DONE = "done"
 NOTICE_FAILED = "failed"
 NOTICE_KINDS = frozenset({NOTICE_DONE, NOTICE_FAILED})
@@ -42,6 +48,7 @@ class Observation:
     notice_kind: str | None = None
     host: str = "local"
     label: str | None = None
+    agent: str = AGENT_OMP
 
     @property
     def key(self) -> RowKey:
@@ -54,6 +61,7 @@ class Row:
     pane: str
     mode: str
     label: str | None
+    agent: str = AGENT_OMP
 
 
 def sanitize_label(raw: str) -> str | None:
@@ -63,17 +71,22 @@ def sanitize_label(raw: str) -> str | None:
     return text or None
 
 
-def reduce_rows(contributions: Iterable[tuple[RowKey, str, int, str | None]]) -> tuple[Row, ...]:
-    """Deduplicate row keys, keeping the highest mode and newest non-empty label."""
-    reduced: dict[RowKey, tuple[str, int, str | None]] = {}
-    for key, mode, order, label in contributions:
-        best_mode, label_order, best_label = reduced.get(key, (mode, -1, None))
-        if MODE_PRIORITY[mode] < MODE_PRIORITY[best_mode]:
-            best_mode = mode
-        if label is not None and order > label_order:
-            label_order, best_label = order, label
-        reduced[key] = best_mode, label_order, best_label
-    return tuple(Row(host, pane, mode, label) for (host, pane), (mode, _, label) in sorted(reduced.items()))
+def reduce_rows(contributions: Iterable[tuple[Observation, str, int]]) -> tuple[Row, ...]:
+    """Deduplicate row keys, keeping the highest mode, the newest agent and the newest non-empty label.
+
+    Each contribution is an observation, its mode and the order its snapshot was applied in."""
+    modes: dict[RowKey, str] = {}
+    agents: dict[RowKey, tuple[int, str]] = {}
+    labels: dict[RowKey, tuple[int, str]] = {}
+    for obs, mode, order in contributions:
+        key = obs.key
+        if key not in modes or MODE_PRIORITY[mode] < MODE_PRIORITY[modes[key]]:
+            modes[key] = mode
+        if key not in agents or order > agents[key][0]:
+            agents[key] = order, obs.agent
+        if obs.label is not None and (key not in labels or order > labels[key][0]):
+            labels[key] = order, obs.label
+    return tuple(Row(*key, modes[key], labels[key][1] if key in labels else None, agents[key][1]) for key in sorted(modes))
 
 
 def pane_mode(state: str, active_notice_kind: str | None) -> str | None:

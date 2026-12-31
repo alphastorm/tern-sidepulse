@@ -1,18 +1,18 @@
 --!nonstrict
 -- tern-sidepulse window observer.
 --
--- Every Tern window runs one copy. It enumerates the OMP sessions the window can see, projects
--- them to a small status snapshot (host, pane id, state, outcome notice, optional label) and hands
--- it to the Python helper, which forwards it to the one local coordinator that talks to SidePulse.
--- From agent rows it reads only pane, state, kind, program, host and alive. Labels come only from
--- pane titles and user-given tab names, never cwd, model or messages. No title-event subscription:
--- labels refresh within one 5 s pass. A session that ends (its program exits, its block closes, or
--- OMP leaves a pane that stays open) is reported for 15 s as an `exited` observation, so its row
--- leaves SidePulse as a closed session. It never submits prompts, approves anything, reads
--- transcripts or changes layouts; it keeps only plain data between callbacks, never a `cx`, a row or
--- timer handle.
+-- Every Tern window runs one copy. It enumerates the agent sessions the window can see (OMP, agy and
+-- Tern's other agent chats), projects them to a small status snapshot (host, pane id, agent, state,
+-- outcome notice, optional label) and hands it to the Python helper, which forwards it to the one
+-- local coordinator that talks to SidePulse. SECURITY.md lists every field it reads. Labels come only
+-- from pane titles and user-given tab names, never cwd, model, messages or a typed command line. No
+-- title-event subscription: labels refresh within one 5 s pass. A session that ends (its program
+-- exits, its block closes, or the agent leaves a pane that stays open) is reported for 15 s as an
+-- `exited` observation, so its row leaves SidePulse as a closed session. It never submits prompts,
+-- approves anything, reads transcripts or changes layouts; it keeps only plain data between
+-- callbacks, never a `cx`, a row or timer handle.
 
-local VERSION = "0.3.2"
+local VERSION = "0.4.0"
 local DATA = tern.plugin.data
 local BRIDGE = tern.plugin.dir .. "/bridge.py"
 local COALESCE_MS = 75
@@ -53,6 +53,13 @@ local FENCE_ERRORS = {
 	version_mismatch = true,
 }
 
+type Session = {
+	host: string, -- host key of the pane
+	agent: string, -- "omp", "agy", or "acp" for any other agent in a Tern chat
+	state: string,
+	own: boolean, -- agy's own interface in a shell, which Tern does not list as an agent
+}
+
 local S = {
 	booted = false,
 	inert = nil :: string?, -- a missing capability keeps the observer inert; doctor reports it
@@ -71,8 +78,8 @@ local S = {
 	fence_errors = 0, -- consecutive fence rejections; three in a row back off instead of re-registering at once
 	retry_at = 0,
 	failing = false,
-	omp = {} :: { [number]: string }, -- host key of each pane last classified as OMP; re-read every pass that finds a surface
-	exits = {} :: { [number]: { host: string, at: number } }, -- OMP sessions that ended, by pane
+	sessions = {} :: { [number]: Session }, -- each pane last classified as an agent session; re-read every pass
+	exits = {} :: { [number]: { host: string, at: number } }, -- sessions that ended, by pane
 	notices = {} :: { [number]: { id: string, kind: string, at: number } },
 	notice_seq = 0,
 	diag = {} :: { [string]: number }, -- classification counts of the latest enumeration pass
@@ -91,14 +98,19 @@ local function tally(key: string)
 	S.stats[key] = (S.stats[key] or 0) + 1
 end
 
--- Evidence that a pane's OMP session ended (its program exited or its block closed). Only a pane
--- classified as OMP counts, with the host key of that classification: the pane may already have
--- left its host's pane list.
+-- Evidence that a pane's agent session ended (its program exited or its block closed). Only a pane
+-- classified as a session counts, with the host key of that classification: the pane may already
+-- have left its host's pane list.
 local function mark_exit(pane: number)
-	local host = S.omp[pane]
-	if host ~= nil then
-		S.exits[pane] = { host = host, at = now_ms() }
+	local session = S.sessions[pane]
+	if session ~= nil then
+		S.exits[pane] = { host = session.host, at = now_ms() }
 	end
+end
+
+local function add_notice(pane: number, kind: string)
+	S.notice_seq += 1
+	S.notices[pane] = { id = tostring(S.notice_seq), kind = kind, at = now_ms() }
 end
 
 local function diag_report(): { [string]: number }
@@ -227,14 +239,8 @@ local function host_key(host: any, id: number): string
 	return "id:" .. tostring(id)
 end
 
-local function read_labels(cx: WindowCx): { [number]: { text: string, from_tab: boolean } }?
-	local ok_panes, panes = pcall(function()
-		return cx.session:panes()
-	end)
-	if not ok_panes or type(panes) ~= "table" then
-		count("labels_unavailable")
-		return nil
-	end
+-- Labels by pane, from the pane list the pass already read.
+local function read_labels(cx: WindowCx, panes: { any }): { [number]: { text: string, from_tab: boolean } }
 	local ok_tabs, tabs = pcall(function()
 		return cx.session:tabs()
 	end)
@@ -250,11 +256,14 @@ local function read_labels(cx: WindowCx): { [number]: { text: string, from_tab: 
 		count("labels_unavailable")
 	end
 	local labels = {}
-	for _, info in ipairs(panes :: { any }) do
+	for _, info in ipairs(panes) do
 		local pane = num(info.pane)
 		if pane ~= nil then
 			local name = if info.tab ~= nil then tab_names[tostring(info.tab)] else nil
 			local title = str(info.title)
+			if type(info.running) == "table" and title == info.running.line then
+				title = nil -- until a program sets a title, Tern shows the typed command line, which can hold a prompt
+			end
 			if name ~= nil then
 				labels[pane] = { text = name, from_tab = true }
 			elseif title ~= nil and title:find("%S") then
@@ -265,9 +274,64 @@ local function read_labels(cx: WindowCx): { [number]: { text: string, from_tab: 
 	return labels
 end
 
--- Returns coverage ("complete" | "unknown") and the observation list. Reads only pane, state,
--- kind, program, host and alive from agent rows; labels use only pane titles and user-given tab
--- names, never TabInfo.title, cwd, model or messages. Labels refresh on the 5 s pass, not title events.
+-- Whether a program is agy: its command, an alias that starts with it (Tern names a program as it was typed), or the
+-- executable its launcher starts.
+local function names_agy(program: any): boolean
+	local name = str(program) or ""
+	return name:sub(1, 3) == "agy" or name == "antigravity"
+end
+
+-- Which agent a listed row runs, or nil when it is not a session. Tern draws every other agent's chat (`tern acp`)
+-- with OMP's surface role, so those are told apart first: by the session Tern names in the row (`<agent>:<session>`,
+-- newer than 1.0.8; only the agent is used), else by the chat's own surface id, whose title is the agent's name. Any
+-- other `omp.` role is OMP: its rewind, debug and setup pages cover the session with a surface of their own role.
+-- Without a surface (a sleeping chat Tern does not show, agy's own interface, or a query that fails) the last answer
+-- stands. After a reload there is none, and the program decides; OMP only at rest, since `omp update` is no session.
+local function classify(row: any, surface: any, known: Session?): string?
+	local named = str(row.acp_session)
+	if named ~= nil then
+		return if named:sub(1, 4) == "agy:" then "agy" else "acp"
+	end
+	if surface ~= nil then
+		if surface.id == "acp" then
+			return if surface.title == "Antigravity" then "agy" else "acp"
+		end
+		local role = str(surface.role)
+		return if role ~= nil and role:sub(1, 4) == "omp." then "omp" else nil
+	end
+	if known ~= nil then
+		return known.agent
+	end
+	if names_agy(row.program) then
+		return "agy"
+	end
+	return if row.program == "omp" and row.busy == false then "omp" else nil
+end
+
+local function runs_agy(info: any): boolean
+	return names_agy(info.program) or names_agy(info.foreground_program)
+end
+
+-- What agy's own interface is doing, or nil while its pane holds no session. Tern does not list an agy typed into a
+-- shell as an agent; it passes on what the program reports about itself (OSC 7501). Only a program that reports can
+-- rest while it runs, so a one-shot `agy update` or `agy -p`, busy until it exits, never becomes a session.
+local function own_state(info: any, known: boolean): string?
+	local status = if type(info.status) == "table" then str(info.status.state) else nil
+	if not known and info.busy ~= false and (status == nil or status == "idle") then
+		return nil
+	end
+	if status ~= nil then
+		return status
+	end
+	-- Tern 1.0.8 and older say only that the program is mid-work, and that something in its pane is unseen.
+	if info.busy == false then
+		return "idle"
+	end
+	return if info.alert == true then "waiting_input" else "working"
+end
+
+-- Returns coverage ("complete" | "unknown") and the observation list. Everything read is named in SECURITY.md; labels
+-- use only pane titles and user-given tab names, and refresh on the 5 s pass, not title events.
 local function enumerate(cx: WindowCx): (string, { any })
 	S.diag = {}
 	local ok_agents, agents = pcall(function()
@@ -278,6 +342,13 @@ local function enumerate(cx: WindowCx): (string, { any })
 	end)
 	if not ok_agents or type(agents) ~= "table" or not ok_hosts or type(hosts) ~= "table" then
 		return "unknown", tern.json.array({})
+	end
+	local ok_panes, listed = pcall(function()
+		return cx.session:panes()
+	end)
+	local panes: { any }? = if ok_panes and type(listed) == "table" then listed :: { any } else nil
+	if panes == nil then
+		count("labels_unavailable")
 	end
 
 	local host_state: { [number]: string } = {}
@@ -315,13 +386,44 @@ local function enumerate(cx: WindowCx): (string, { any })
 	local seen: { [number]: boolean } = {}
 	local live: { [number]: boolean } = {}
 	local observations = {}
+
+	-- The host key of a pane whose session can be shown now; without one its outcome notice is void.
+	local function shown_host(pane: number, host: number?): string?
+		local id = host or pane_host[pane] or only_host
+		if id ~= nil and host_state[id] == "connected" then
+			return host_keys[id]
+		end
+		count(if id == nil then "unmapped" else "host_unavailable")
+		S.notices[pane] = nil
+		return nil
+	end
+
+	local function observe(pane: number, host: string, agent: string, state: string, own: boolean)
+		count(agent)
+		if state ~= "idle" and state ~= "working" and state ~= "waiting_input" then
+			count("unknown_state")
+			state = "unknown"
+		end
+		S.sessions[pane] = { host = host, agent = agent, state = state, own = own }
+		local notice = S.notices[pane]
+		local sent_notice = nil
+		if notice ~= nil then
+			if now_ms() - notice.at > (S.ttl[notice.kind] or S.ttl.done) then
+				S.notices[pane] = nil
+			elseif state == "working" or state == "waiting_input" then
+				S.notices[pane] = nil
+			elseif state == "idle" then
+				sent_notice = { id = notice.id, kind = notice.kind }
+			end
+		end
+		table.insert(observations, { pane = pane, agent = agent, state = state, notice = sent_notice, host = host })
+		live[pane] = true
+	end
+
 	for _, row in ipairs(agents :: { any }) do
 		local pane = num(row.pane)
 		if pane ~= nil then
 			seen[pane] = true
-			-- `kind` and `program` are undocumented and diagnostics only: `cx.agents:list()` already
-			-- returns agent blocks, and `tern new tab -- env … omp` reports `program = "env"`. The
-			-- surface role decides below; excluding on either field would silently drop sessions.
 			local kind = str(row.kind)
 			local program = str(row.program)
 			if kind ~= nil and kind ~= "agent" then
@@ -329,8 +431,6 @@ local function enumerate(cx: WindowCx): (string, { any })
 			end
 			if program == nil then
 				count("program_missing")
-			elseif program ~= "omp" then
-				count("wrapped")
 			end
 			local state = str(row.state) or "unknown"
 			if row.alive == false then
@@ -339,68 +439,61 @@ local function enumerate(cx: WindowCx): (string, { any })
 			if state == "exited" or state == "closed" then
 				count("exited")
 				mark_exit(pane)
-				S.omp[pane] = nil
+				S.sessions[pane] = nil
 				S.notices[pane] = nil
 			else
-				local host = num(row.host) or pane_host[pane] or only_host
-				if host == nil then
-					count("unmapped")
-					S.notices[pane] = nil
-				elseif host_state[host] ~= "connected" then
-					count("host_unavailable")
-					S.notices[pane] = nil
-				else
-					-- Re-read the role every pass (0.01–0.1 ms per pane): a pane that stops being an OMP
-					-- session without an invalidating event drops out at the next reconciliation. Any
-					-- `omp.` role counts: OMP's rewind, debug and setup pages cover the session with a
-					-- surface of their own role. Without a surface (a sleeping chat Tern does not show,
-					-- or a query that fails) the last answer stands.
-					local key = host_keys[host]
+				local host = shown_host(pane, num(row.host))
+				if host ~= nil then
+					-- Re-read the surface every pass (0.01–0.1 ms per pane): a pane that stops being a session
+					-- without an invalidating event drops out at the next reconciliation.
 					local ok_surface, tree = pcall(function()
 						return cx.session:surface(pane, SURFACE_OPTS)
 					end)
-					if ok_surface and type(tree) == "table" and type(tree.surface) == "table" then
-						local role = str(tree.surface.role)
-						S.omp[pane] = if role ~= nil and role:sub(1, 4) == "omp." then key else nil
-					elseif S.omp[pane] ~= nil then
-						S.omp[pane] = key
-					end
-					if not S.omp[pane] then
+					local surface = if ok_surface and type(tree) == "table" and type(tree.surface) == "table" then tree.surface else nil
+					local agent = classify(row, surface, S.sessions[pane])
+					if agent == nil then
+						S.sessions[pane] = nil
 						count("unclassified")
 					else
-						count("omp")
-						if state ~= "idle" and state ~= "working" and state ~= "waiting_input" then
-							count("unknown_state")
-							state = "unknown"
+						if agent == "omp" and program ~= nil and program ~= "omp" then
+							count("wrapped") -- `tern new tab -- env … omp` reports `program = "env"`
 						end
-						local notice = S.notices[pane]
-						local sent_notice = nil
-						if notice ~= nil then
-							if now_ms() - notice.at > (S.ttl[notice.kind] or S.ttl.done) then
-								S.notices[pane] = nil
-							elseif state == "working" or state == "waiting_input" then
-								S.notices[pane] = nil
-							elseif state == "idle" then
-								sent_notice = { id = notice.id, kind = notice.kind }
-							end
-						end
-						table.insert(observations, { pane = pane, state = state, notice = sent_notice, host = key })
-						live[pane] = true
+						observe(pane, host, agent, state, false)
 					end
 				end
 			end
 		end
 	end
-	for pane in pairs(S.omp) do
+	for _, info in ipairs(panes or {}) do
+		local pane = num(info.pane)
+		if pane ~= nil and not seen[pane] and runs_agy(info) then
+			local before = S.sessions[pane]
+			if before ~= nil and not before.own then
+				before = nil -- another session, or agy's chat, was in this pane
+			end
+			local state = own_state(info, before ~= nil)
+			if state ~= nil then
+				seen[pane] = true
+				local host = shown_host(pane, nil)
+				if host ~= nil then
+					if info.status == nil and state == "idle" and before ~= nil and before.state ~= "idle" then
+						add_notice(pane, "done") -- Tern 1.0.8 and older do not say how a turn ended
+					end
+					observe(pane, host, "agy", state, true)
+				end
+			end
+		end
+	end
+	for pane, session in pairs(S.sessions) do
 		if not seen[pane] then
-			-- The agent left a pane that is still open on a connected host (OMP typed into a shell
-			-- exited back to it; Tern sends no event for that): its session ended. A pane that left
-			-- with its host, or that is gone itself, is only gone.
+			-- The agent left a pane that is still open on a connected host (it was typed into a shell and exited
+			-- back to it; Tern sends no event for that): its session ended. A pane that left with its host, or that
+			-- is gone itself, is only gone, and so is one that a failed pane list could not show.
 			local host = pane_host[pane]
-			if host ~= nil and host_state[host] == "connected" then
+			if host ~= nil and host_state[host] == "connected" and (panes ~= nil or not session.own) then
 				mark_exit(pane)
 			end
-			S.omp[pane] = nil
+			S.sessions[pane] = nil
 		end
 	end
 	for pane in pairs(S.notices) do
@@ -413,7 +506,7 @@ local function enumerate(cx: WindowCx): (string, { any })
 		return "unknown", tern.json.array({})
 	end
 	if #observations > 0 then
-		local labels = read_labels(cx)
+		local labels = if panes ~= nil then read_labels(cx, panes) else nil
 		for _, observation in ipairs(observations) do
 			local entry = if labels ~= nil then labels[observation.pane] else nil
 			if entry ~= nil then
@@ -691,7 +784,7 @@ tern.on("agent_state", function(ev, _cx)
 	local pane = num(ev.pane)
 	if pane ~= nil then
 		if ev.old == nil then
-			S.omp[pane] = nil -- a new agent: classify again
+			S.sessions[pane] = nil -- a new agent: classify again
 			S.exits[pane] = nil
 		elseif ev.old == "exited" and ev.new ~= "exited" then
 			S.exits[pane] = nil -- the agent started again in place
@@ -709,14 +802,13 @@ tern.on("agent_finished", function(ev, _cx)
 	local pane = num(ev.pane)
 	if pane ~= nil then
 		if ev.result == "done" or ev.result == "failed" then
-			S.notice_seq += 1
-			S.notices[pane] = { id = tostring(S.notice_seq), kind = ev.result, at = now_ms() }
+			add_notice(pane, ev.result)
 		else
 			if ev.result == "exited" or ev.result == "closed" then
 				mark_exit(pane)
 			end
 			S.notices[pane] = nil
-			S.omp[pane] = nil
+			S.sessions[pane] = nil
 		end
 	end
 	request_flush()
@@ -727,10 +819,53 @@ tern.on("pane_closed", function(ev, _cx)
 	if pane ~= nil then
 		mark_exit(pane)
 		S.notices[pane] = nil
-		S.omp[pane] = nil
+		S.sessions[pane] = nil
 	end
 	request_flush()
 end)
+
+-- An event only a newer Tern knows; an older one refuses the name.
+local function on_newer(name: string, handler: (any, any) -> ()): boolean
+	return (pcall(function()
+		(tern.on :: any)(name, handler)
+	end))
+end
+
+-- agy's own interface has no agent events. What it reports about itself takes their place, on Tern newer than 1.0.8;
+-- there the only hint before the next pass is that something in its pane became unseen.
+local has_status = on_newer("status_changed", function(ev, cx)
+	local pane = num(ev.pane)
+	if pane == nil then
+		return
+	end
+	local session = S.sessions[pane]
+	if session ~= nil and not session.own then
+		return -- an agent Tern lists: agent_state and agent_finished say more
+	end
+	if session == nil then
+		local ok, info = pcall(function()
+			return cx.session:pane(pane)
+		end)
+		if not ok or type(info) ~= "table" or not runs_agy(info) then
+			return
+		end
+	end
+	if ev.outcome == "done" or ev.outcome == "error" then
+		add_notice(pane, if ev.outcome == "done" then "done" else "failed")
+	else
+		S.notices[pane] = nil
+	end
+	request_flush()
+end)
+if not has_status then
+	on_newer("pane_alert_changed", function(ev, _cx)
+		local pane = num(ev.pane)
+		local session = if pane ~= nil then S.sessions[pane] else nil
+		if session ~= nil and session.own then
+			request_flush()
+		end
+	end)
+end
 
 tern.on("session_ended", function(_ev, _cx)
 	request_flush()

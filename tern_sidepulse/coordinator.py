@@ -3,7 +3,8 @@
 One process per user holds the singleton lock and serializes every state change. Complete
 window snapshots contribute rows keyed by host and pane, and may report sessions that ended
 (``exited``/``closed``), which makes their leaving rows SessionClosed clears; the transport owns
-delivery, including a crashed predecessor's rows. Labels stay in memory and leave it only in
+delivery, including a crashed predecessor's rows. This Mac's agy sessions are left out while
+SidePulse's own hook reports them (``agy.py``). Labels stay in memory and leave it only in
 SidePulse reports (unless config.json sets ``"labels": false``), never in logs, acknowledgements
 or status.
 """
@@ -19,6 +20,9 @@ from .clock import Clock
 from .jsonio import load_json
 from .limits import Limits
 from .reducer import (
+    AGENT_AGY,
+    AGENT_OMP,
+    AGENTS,
     ENDED_STATES,
     KNOWN_STATES,
     MODES,
@@ -48,6 +52,8 @@ MAX_RETIRED_NOTICES = 1024
 MAX_RETIRE_REASONS = 256
 DIAG_KEYS = (
     "omp",
+    "agy",
+    "acp",
     "non_omp",
     "unclassified",
     "host_unavailable",
@@ -143,6 +149,9 @@ def parse_observations(raw: object, limit: int) -> tuple[dict[RowKey, Observatio
         state = item.get("state")
         if not isinstance(state, str) or state not in KNOWN_STATES:
             raise ProtocolError("bad_request", "observation.state is not a Tern agent state")
+        agent = item.get("agent", AGENT_OMP)
+        if not isinstance(agent, str) or agent not in AGENTS:
+            raise ProtocolError("bad_request", "observation.agent is not an agent this version knows")
         notice = item.get("notice")
         notice_id = notice_kind = None
         if notice is not None:
@@ -174,7 +183,7 @@ def parse_observations(raw: object, limit: int) -> tuple[dict[RowKey, Observatio
             else:
                 labels_rejected += 1
         # Duplicate row keys within one snapshot keep the first observation and its label.
-        obs = Observation(pane_id, state, notice_id, notice_kind, host, label)
+        obs = Observation(pane_id, state, notice_id, notice_kind, host, label, agent)
         result.setdefault(obs.key, obs)
     return result, labels_rejected
 
@@ -202,6 +211,7 @@ class Coordinator:
         disabled: bool,
         persist_disabled: Callable[[bool], None],
         log: Callable[[str], None],
+        agy_hooked: Callable[[], bool] = lambda: False,
     ) -> None:
         self.clock = clock
         self.transport = transport
@@ -209,6 +219,8 @@ class Coordinator:
         self.disabled = disabled
         self.persist_disabled = persist_disabled
         self.log = log
+        self.agy_hooked = agy_hooked
+        self.agy_left = 0  # agy sessions left to SidePulse's own hook
         self.epoch = os.urandom(8).hex()
         self.started_at = clock.monotonic()
         self.started_wall = clock.wall()
@@ -537,6 +549,7 @@ class Coordinator:
         self._sweep_notices(now)
         contributions = []
         ended = set()
+        left = set()
         for observer in self.observers.values():
             if observer.uncertain:
                 continue
@@ -545,8 +558,14 @@ class Coordinator:
                     ended.add(obs.key)
                     continue
                 mode = pane_mode(obs.state, self.notice_active(observer, obs, now))
-                if mode is not None:
-                    contributions.append((obs.key, mode, observer.applied, obs.label))
+                if mode is None:
+                    continue
+                # One reporter per session: SidePulse's hook covers the agy of this Mac, never a remote host's.
+                if obs.agent == AGENT_AGY and obs.host == DEFAULT_HOST and self.agy_hooked():
+                    left.add(obs.key)
+                else:
+                    contributions.append((obs, mode, observer.applied))
+        self.agy_left = len(left)
         self.rows = () if self.disabled else reduce_rows(contributions)
         # A claim only chooses how a leaving row is cleared; it never creates or keeps a row. It lives exactly as
         # long as the claiming window's observations: lease expiry, replacement, uncertainty and disable drop it.
@@ -668,6 +687,7 @@ class Coordinator:
             "rows": self.row_counts(),
             "rows_total": len(self.rows),
             "rows_labelled": sum(row.label is not None for row in self.rows),
+            "agy_left_to_sidepulse": self.agy_left,
             "observers": observers,
             "tokens_outstanding": len(self.tokens),
             "generations_issued": self.generation_counter,

@@ -35,6 +35,17 @@ class ReportTest(unittest.TestCase):
             self.assertNotIn("display_name", context)
             self.assertEqual(report["scope"], "tern-sidepulse-" + context["session_id"])
 
+    def test_each_agent_has_its_sidepulse_name(self):
+        t, sender, _, _ = fresh()
+        t.publish([Row("local", "1", "working", None, "agy"), Row("local", "2", "working", None, "acp"), Row("local", "3", "working", "Tab", "agy")])
+        t.tick()
+        self.assertEqual({report["scope"]: (report["context"]["provider"], report["context"]["origin"]) for report in sender.reports}, {
+            scope(1): ("antigravity", "Tern"),
+            scope(2): ("acp", "Tern"),
+            scope(3): ("antigravity", "Tern"),
+        })
+        self.assertEqual(sender.shown(), {scope(1): ("working", "Antigravity in Tern"), scope(2): ("working", "Agent in Tern"), scope(3): ("working", "Tab")})
+
     def test_unlabelled_rows_and_labels_off_send_an_empty_title(self):
         for labels, label in ((True, None), (False, "Private tab")):
             with self.subTest(labels=labels):

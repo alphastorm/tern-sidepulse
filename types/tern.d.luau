@@ -512,6 +512,8 @@ export type Node = {
 	--- Node kind (`"text"`, `"col"`, `"table"`, …).
 	k: string,
 	--- Props; any node also takes `key`, `tone`, `role` and `collapsed`. A `list` keeps its selected row in view only with `max = {lines = N}`.
+	--- `basis` is a fraction of the parent, `"content"` or a size such as `"60ch"`: in a `row` with `wrap = true`,
+	--- each window showing the block fits as many children on a line as its own width has room for.
 	--- A container with `transition = "layout"` (`transitionMs`, default 200) glides its descendants that carry a
 	--- `motionKey` (unique within it, kept across parents) to their new places on each update.
 	--- A container with `drag = act` lets the user drag its children to another index (a mouse drag; on a touch
@@ -645,8 +647,8 @@ export type MdOpts = {
 	cwd: string?,
 	--- `false`: shell code blocks offer no Run (for text the plugin does not trust).
 	run: boolean?,
-	--- Code block heads are icons (Run a play, Copy a copy turning into a check), their words in the tooltip
-	--- and accessible name.
+	--- Code block heads are icons (the language's own, Run a play, Copy a copy turning into a check), their
+	--- words in the tooltip and accessible name.
 	icons: boolean?,
 	--- `always`: code block heads always show, above the code; `hover` (default) shows them on hover or
 	--- focus, and always on a phone.
@@ -947,12 +949,24 @@ export type SpawnSpec = {
 	program: string,
 	--- Its arguments.
 	args: { string },
-	--- Working directory (always set; only the daemon expands a leading `~` in a returned one).
-	cwd: string,
-	--- Only the variables the daemon sets for the pane (`TERN_IDENTITY`, `TERN_PANE`, `TERN_PANE_SOCKET`,
-	--- `TERN_WINDOW_KEY`, `TERN_WINDOW_SOCKET`, `TERN_EXE`, `TERN_LENSES`, `TERN_LENSES_OFF`, `TERN_COMPLETE`, `TERN_BLOB_DIR`); the pane's base environment is the
+	--- Working directory, or nil if an earlier filter omitted it.
+	cwd: string?,
+	--- The pane's extra variables, including changes from earlier filters. Tern initially sets `TERN_IDENTITY`, `TERN_PANE`, `TERN_PANE_SOCKET`,
+	--- `TERN_WINDOW_KEY`, `TERN_WINDOW_SOCKET`, `TERN_EXE`, `TERN_LENSES`, `TERN_LENSES_OFF`, `TERN_COMPLETE`, `TERN_BLOB_DIR`; the pane's base environment is the
 	--- login environment, not the daemon's (`tern.getenv` here reads the daemon's).
 	env: { [string]: string },
+}
+
+--- Host only: a partial table returned by a `spawn` filter. Returning nil keeps the entire spec.
+export type SpawnResult = {
+	--- Omit to keep the previous program.
+	program: string?,
+	--- Omit to keep the previous arguments.
+	args: { string }?,
+	--- Omit to clear the directory override. Only the daemon expands a leading `~`.
+	cwd: string?,
+	--- Replaces all extra variables. Omit to clear them.
+	env: { [string]: string }?,
 }
 
 --- Host only: a chat session a pane is about to open again (after a restart, or in a fork), for the `reopen` hook. Tern
@@ -970,8 +984,8 @@ export type ReopenEvent = {
 	session: string,
 	--- `resume` or `restore` after a restart, `fork` in a fork.
 	how: "resume" | "restore" | "fork",
-	--- What runs before the flag: `omp` typed at a shell's prompt, an agent pane's own command, or `tern acp`; an
-	--- earlier plugin's result.
+	--- What runs before the flag: `omp` typed at a shell's prompt, an agent pane's own command (an omp's without its
+	--- first prompt), or `tern acp`; an earlier plugin's result.
 	command: string,
 	--- The command line the pane's shell was running (`sandbox -k omp`), when known.
 	line: string?,
@@ -1161,7 +1175,7 @@ export type BlockRead = { info: PaneInfo } & (
 		error: string?, back: boolean, forward: boolean, driven: boolean,
 	}
 	| {
-		kind: "file", path: string?, host: string?, file_kind: string?, mode: string?,
+		kind: "file", path: string?, host: number?, file_kind: string?, mode: string?,
 		dirty: boolean?, load: any?, first: number?, total: number?, lines: { string }?,
 		caret: { line: number, col: number }?, selection: any?, size: number?,
 		image: { [string]: any }?, hex: { [string]: any }?, more: number?,
@@ -1285,7 +1299,8 @@ declare extern type HostsCx with
 	function disconnect(self, host: HostSpec): ()
 	--- Opens and focuses a shell tab on a connected host; command runs in its login shell.
 	--- Returns the pane id, usable with cx.session:read, cx:run and cx.session:settle.
-	function terminal(self, host: HostSpec?, opts: { cwd: string?, command: string? }?): number
+	--- As in Launch, `agent = false` keeps the command out of agent lists.
+	function terminal(self, host: HostSpec?, opts: { cwd: string?, command: string?, agent: boolean? }?): number
 	--- Plugins only: sends `data` (JSON-able) to this plugin's host half on `host` (nil: the current one), whose
 	--- `message` hooks answer it; resolves with the answer, fails when the host can't take it, no hook answers or
 	--- none does within opts.timeout_ms (default 30000, at most 600000).
@@ -1471,6 +1486,8 @@ export type GitReview = {
 }
 --- Repository input: descriptor from repo(), path, local pane id, or session:resolve-style spec.
 export type GitTarget = GitRepo | string | number
+--- The note glyph or file badge color; defaults to "info".
+export type GitAnnotationTone = "info" | "warning" | "error" | "success"
 --- Inline note under line `to` of a displayed diff, 1-based; `from` starts an inclusive range, as in GitReviewLines.
 --- Use the new path for a rename.
 export type GitNoteSpec = {
@@ -1479,9 +1496,11 @@ export type GitNoteSpec = {
 	side: "old" | "new",
 	from: number?,
 	to: number,
+	--- Original text of line `to`. Follow its nearest match or show the note as outdated.
+	quote: string?,
 	title: string?,
 	text: string,
-	tone: ("info" | "warning" | "error")?,
+	tone: GitAnnotationTone?,
 }
 --- Match a selected changes source, a GitReviewSource or a looser one; use full commit ids and exact ref names.
 export type GitAnnotationSource =
@@ -1496,7 +1515,7 @@ export type GitAnnotationSet = {
 	repo: string?,
 	source: (GitAnnotationSource | GitReviewSource)?,
 	notes: { GitNoteSpec }?,
-	files: { [string]: { badge: string } }?,
+	files: { [string]: { badge: string, tone: GitAnnotationTone? } }?,
 }
 --- Desktop window only: git block reads and mutations; await in Carly, :next(fn) in plugins.
 declare extern type GitCx with
@@ -1552,7 +1571,9 @@ declare extern type SettingsCx with
 	function set(self, key: string, value: any): any
 	--- Atomically validates a dotted-key table or nested patch; returns effective preferences.
 	--- Example: set_many({["carly.model"] = "@smol", notebook = {start_on_open = true}}).
-	--- Unknown/type-invalid keys and overlapping paths fail before any changes.
+	--- Unknown/type-invalid keys and overlapping paths fail before any changes, as do new
+	--- addresses for a saved secret, which are the user's alone: profile_digest_url,
+	--- cloud.self_hosted.domain and cloud.self_hosted.api_url.
 	function set_many(self, values: {[string]: any}): {[string]: any}
 	--- Lists every leaf's dotted key and current value; prefix filters without hiding any domain.
 	--- Unset optional values stay present as tern.json.null; get(key) returns nil instead.
@@ -1913,6 +1934,8 @@ export type HostMessage = {
 	data: any,
 	--- The sending window's key, when it is a window of another process.
 	window: string?,
+	--- The sending client's connection, when known (see `PaneEvent.client`).
+	client: number?,
 	--- Answers the window's call with `value` (JSON-able).
 	reply: (self: HostMessage, value: any) -> (),
 }
@@ -2091,6 +2114,8 @@ export type Launch = {
 	cwd: string?,
 	--- Shell command line to run.
 	command: string?,
+	--- Set false to keep the command a terminal, out of agent lists and `cx.agents:ask`.
+	agent: boolean?,
 	--- Plugin block kind (`"plugin.kind"`).
 	block: string?,
 	--- Block launch arguments.
@@ -2151,7 +2176,8 @@ export type TitleEvent = {
 	title: string,
 }
 
---- Host only: `pane_exited` payload: a pane's program exited.
+--- `pane_exited` payload: a pane's program exited, even if the pane stays open.
+--- A window reports an exit when it first learns of it, even on attach or reconnect.
 export type PaneExitedEvent = {
 	--- Pane id.
 	pane: number,
@@ -2215,6 +2241,10 @@ export type GitChangedEvent = {
 	repo: string,
 }
 
+--- Window only: `settings_changed` payload, empty: something `cx.settings` reads changed in this window. Read the
+--- current values with `cx.settings:get`.
+export type SettingsChangedEvent = {}
+
 --- Window only: `float_moved` payload: a drag or throw let a floating block go. Keyboard moves and plugin calls
 --- don't fire it.
 export type FloatMovedEvent = {
@@ -2272,6 +2302,14 @@ export type BudgetEvent = {
 	ms: number?,
 	--- How long it is paused, in ms ("paused" only).
 	paused_ms: number?,
+}
+
+--- Window only: `pane_alert_changed` payload: a pane gained or lost its unread mark.
+export type PaneAlertChangedEvent = {
+	--- Pane id.
+	pane: number,
+	--- Whether the pane has an unread alert.
+	alert: boolean,
 }
 
 --- Window only: `pane_created` / `pane_closed` payload; both fire for every pane kind.
@@ -3040,6 +3078,9 @@ export type ExportSpec = {
 	doc: string,
 }
 
+-- A handler can decline to answer by returning nothing, distinct in Luau from returning nil.
+type ReplyHandler<R, Args...> = ((Args...) -> R) | ((Args...) -> ())
+
 declare tern: {
 	--- Pure pane UI only. These helpers render keyed native markup and do not reach the service.
 	kit: {
@@ -3162,6 +3203,8 @@ declare tern: {
 	--- VM reads the file again when it changed on disk, so gets see other VMs' sets.
 	--- A missing store is empty. Read/invalid-JSON errors raise, retain the last
 	--- successful cache and retry on the next call; errors never overwrite it.
+	--- The window half never waits long for the disk: a get answers from the last read when the file
+	--- takes over 50 ms (raising after 1 s if there is none), and a set is written in the background.
 	kv: {
 		--- The value stored under `key`, or nil.
 		get: (key: string) -> any,
@@ -3189,7 +3232,7 @@ declare tern: {
 		call: (name: string, args: { [string]: any }?) -> Awaitable<ToolResult>,
 	},
 
-	--- Synchronous file access on this context's machine; relative paths resolve against the plugin dir, failures raise.
+	--- File access on this context's machine; relative paths resolve against the plugin dir.
 	fs: {
 		--- Reads raw bytes (no UTF-8 check). With max_bytes, requires a regular
 		--- non-symlink file and rejects oversize input before allocating/reading it.
@@ -3197,16 +3240,16 @@ declare tern: {
 		--- Without max_bytes a FIFO or a stalled mount blocks until data comes, the window
 		--- half's UI thread included; no budget interrupts it.
 		read: (path: string, max_bytes: number?) -> string,
-		--- Writes `text` to a file, replacing it.
-		write: (path: string, text: string) -> (),
+		--- Writes `text` off-thread, truncating any existing file. Wait for settlement before dependent I/O.
+		write: (path: string, text: string) -> Awaitable<nil>,
 		--- Entry names of a directory, sorted.
 		list: (path: string) -> { string },
 		--- Whether the path exists.
 		exists: (path: string) -> boolean,
 		--- Creates a directory and its parents.
 		mkdir: (path: string) -> (),
-		--- Removes a file, or a directory recursively.
-		remove: (path: string) -> (),
+		--- Removes a file, symlink, or directory recursively off-thread. Wait for settlement before dependent I/O.
+		remove: (path: string) -> Awaitable<nil>,
 	},
 
 	--- Child processes on this context's machine.
@@ -3341,15 +3384,17 @@ declare tern: {
 	--- Subscribes `fn` to lifecycle event `name`; annotate its parameters with the payload types.
 	--- Both: `unload(cx)` before a reload replaces the plugin or it is turned off (stop the processes it supervises),
 	--- and `process_exit(ev: ProcessExitEvent, cx)`.
-	--- Host: `spawn(spec: SpawnSpec) -> SpawnSpec?` and `reopen(ev: ReopenEvent) -> string?` (sync filters; a string
+	--- Host: `spawn(spec: SpawnSpec) -> SpawnSpec | SpawnResult?` and `reopen(ev: ReopenEvent) -> string?` (sync filters; a string
 	--- replaces `ev.command`) and `(ev, cx: EffectCx)` for `command_started`,
 	--- `command_finished`, `cwd`, `title`, `pane_exited`, `widget_action` (WidgetActionEvent), and
 	--- `message(ev: HostMessage, cx: EffectCx) -> any` (a window half's `cx.hosts:send`; a non-nil return answers it).
 	--- Both deliver `locale(ev: LocaleEvent)` when their locale changes; window handlers also receive `cx`.
 	--- Window: `window_start(cx: WindowCx)` and `(ev, cx: WindowCx)`
-	--- for `focus`, `pane_created`, `pane_closed` (PaneLifecycleEvent), `tab_created`, `tab_closed` (TabEvent), `command_started`, `command_finished`, `cwd`,
+	--- for `focus`, `pane_created`, `pane_closed` (PaneLifecycleEvent), `pane_exited` (PaneExitedEvent),
+	--- `pane_alert_changed` (PaneAlertChangedEvent),
+	--- `tab_created`, `tab_closed` (TabEvent), `command_started`, `command_finished`, `cwd`,
 	--- `title`, `agent_finished`, `agent_state` (AgentStateEvent), `review_changed` (ReviewChangedEvent),
-	--- `git_changed` (GitChangedEvent),
+	--- `git_changed` (GitChangedEvent), `settings_changed` (SettingsChangedEvent),
 	--- `float_moved` (FloatMovedEvent), `split_resized` (SplitResizedEvent), `zoom_changed` (ZoomChangedEvent), `session_ended` (SessionEndedEvent), `budget`
 	--- (BudgetEvent), `canvas_action(ev: CanvasAction, cx) -> boolean?` (truthy consumes the owner's click),
 	--- `canvas_resized` (CanvasResized; every owner handler runs),
@@ -3362,9 +3407,44 @@ declare tern: {
 	--- request is queued.
 	on: ((name: "locale", fn: (ev: LocaleEvent, cx: WindowCx) -> ()) -> ())
 		& ((name: "locale", fn: (ev: LocaleEvent) -> ()) -> ())
+		& ((name: "window_start" | "unload", fn: (cx: WindowCx) -> ()) -> ())
+		& ((name: "unload", fn: (cx: EffectCx) -> ()) -> ())
+		& ((name: "process_exit", fn: (ev: ProcessExitEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "process_exit", fn: (ev: ProcessExitEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "focus", fn: (ev: FocusEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "pane_created" | "pane_closed", fn: (ev: PaneLifecycleEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "pane_exited", fn: (ev: PaneExitedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "pane_alert_changed", fn: (ev: PaneAlertChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "tab_created" | "tab_closed", fn: (ev: TabEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "command_started", fn: (ev: CommandStartedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "command_started", fn: (ev: CommandStartedEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "command_finished", fn: (ev: CommandFinishedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "command_finished", fn: (ev: CommandFinishedEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "cwd", fn: (ev: CwdEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "cwd", fn: (ev: CwdEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "title", fn: (ev: TitleEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "title", fn: (ev: TitleEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "agent_finished", fn: (ev: AgentFinishedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "agent_state", fn: (ev: AgentStateEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "review_changed", fn: (ev: ReviewChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "git_changed", fn: (ev: GitChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "settings_changed", fn: (ev: SettingsChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "float_moved", fn: (ev: FloatMovedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "split_resized", fn: (ev: SplitResizedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "zoom_changed", fn: (ev: ZoomChangedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "session_ended", fn: (ev: SessionEndedEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "budget", fn: (ev: BudgetEvent, cx: WindowCx) -> ()) -> ())
+		& ((name: "canvas_action", fn: ReplyHandler<boolean?, CanvasAction, WindowCx>) -> ())
+		& ((name: "canvas_resized", fn: (ev: CanvasResized, cx: WindowCx) -> ()) -> ())
+		& ((name: "widget_action", fn: ReplyHandler<boolean?, WidgetActionEvent, WindowCx>) -> ())
+		& ((name: "widget_action", fn: (ev: WidgetActionEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "annotation", fn: ReplyHandler<boolean?, AnnotationEvent, WindowCx>) -> ())
+		& ((name: "notification_action", fn: (ev: NotificationActionEvent, cx: WindowCx) -> ()) -> ())
 		& ((name: "editor_hover", fn: (ev: EditorHover, cx: WindowCx) -> ()) -> ())
-		& ((name: "annotation", fn: (ev: AnnotationEvent, cx: WindowCx) -> boolean?) -> ())
-		& ((name: "message", fn: (ev: HostMessage, cx: EffectCx) -> any) -> ())
+		& ((name: "spawn", fn: ReplyHandler<SpawnSpec | SpawnResult?, SpawnSpec>) -> ())
+		& ((name: "reopen", fn: ReplyHandler<string?, ReopenEvent>) -> ())
+		& ((name: "pane_exited", fn: (ev: PaneExitedEvent, cx: EffectCx) -> ()) -> ())
+		& ((name: "message", fn: ReplyHandler<any, HostMessage, EffectCx>) -> ())
 		& ((name: string, fn: (...any) -> ...any) -> ()),
 
 	--- Window only: adds a palette command, also bindable as action `plugin.<plugin>.<id>`.

@@ -230,7 +230,7 @@ def make_transport(sender: RecordingSender, clock: FakeClock, **kw) -> SidePulse
     return SidePulseTransport(clock=clock, candidates=(sender.path(),), salt=SALT, sender=sender, **kw)
 
 
-def make_coordinator(limits: Limits | None = None, disabled: bool = False, clock: FakeClock | None = None, receivers_up: bool = True, labels: bool = True):
+def make_coordinator(limits: Limits | None = None, disabled: bool = False, clock: FakeClock | None = None, receivers_up: bool = True, labels: bool = True, agy_hooked=lambda: False):
     clock = clock or FakeClock()
     limits = limits or Limits()
     sender = RecordingSender(short_tmpdir("tsp-rx-"))
@@ -247,6 +247,7 @@ def make_coordinator(limits: Limits | None = None, disabled: bool = False, clock
         disabled=disabled,
         persist_disabled=latch.append,
         log=logs.append,
+        agy_hooked=agy_hooked,
     )
     return coordinator, clock, sender, logs, latch
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — 2026-12-31
+
+- **agy sessions, reported from Tern** (`window.luau`, `tern_sidepulse/reducer.py`, `tern_sidepulse/transport.py`): Antigravity CLI (`agy`) sessions get the same rows as OMP sessions, as a Tern chat and in agy's own terminal interface, named Antigravity on SidePulse. A row shows an open approval or question as waiting, goes idle when you stop a turn, and moves to recent sessions when the chat ends; subagents add no rows. On Tern 1.0.8 and older, Tern tells plugins less about agy's own interface, so there an approval shows as waiting only while you look at another pane, a stopped turn reads as done, changes can take 5 s, and a shell alias for agy is recognized only if its name starts with `agy`.
+- **One reporter per agy session** (`tern_sidepulse/agy.py`, `tern_sidepulse/coordinator.py`, `tern_sidepulse/doctor.py`): SidePulse can watch agy through its own hook, which cannot see an approval, a stopped turn or a closed chat. While that hook is on, this plugin leaves the agy sessions of this Mac to it, and `tern-sidepulse: doctor` says so. To report agy from Tern, set `"enabled": false` in the `sidepulse` group of `~/.gemini/config/hooks.json`; SidePulse's updates keep that setting ([README](README.md#antigravity-agy)).
+- **Other agents' chats are no longer called OMP** (`window.luau`): Tern draws every agent's chat with OMP's surface role, so an agy or Claude Code chat appeared as an OMP session, beside the row from SidePulse's own hook. Chats of other agents now have rows of their own kind.
+- **A sleeping chat keeps its row across a restart** (`window.luau`): Tern puts idle chats to sleep by default since 1.0.6. An OMP chat that slept out of sight while the window or the plugin restarted lost its row until it woke.
+- **A typed command line is never a label** (`window.luau`): until a program sets a title, Tern titles its pane with the command you typed, which can hold a prompt. Such a row now goes unlabelled.
+- **Exercised with SidePulse `4fb9f1de`, OMP 19.9.1, agy 1.6.7, and Tern 1.0.8 on macOS 27.3.1, and with Tern's `main` at `f7fd42be`** (`docs/compatibility.md`, `README.md`, `site/index.html`, `CONTRIBUTING.md`, `.github/workflows/ci.yml`): the program-status contract is unchanged at SidePulse `main` `4fb9f1de` (2026-12-27), which the CI contract job now runs in place of `7e2eff91`. `types/tern.d.luau` is the Tern 1.0.8 output.
+- **Upgrade**: the new version makes a running 0.3.x coordinator exit, clearing its rows; the 0.4.0 coordinator adds them back on the next snapshot.
+
 ## 0.3.2 — 2026-12-24
 
 - **A session keeps its row while one of OMP's pages covers it** (`window.luau`, `tests/luau/drive_backoff.luau`, `tests/luau/drive_exits.luau`): OMP opens its rewind page (Esc Esc), its raw SSE page (`/debug`) and its setup wizard as surfaces of their own on top of the session, with the roles `omp.rewind`, `omp.debug` and `omp.app.setup`. The plugin accepted only `omp.session`, so the session disappeared from SidePulse until the page closed, and one that ended meanwhile did not move to recent sessions. Any role that starts with `omp.` now counts.

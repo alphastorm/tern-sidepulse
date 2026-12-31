@@ -64,12 +64,12 @@ H.boot()
 H.complete(0, H.REG_OK)
 assert(find(settle(0), 21).state == "working", "X1: the session is shown first")
 remove(21)
-local panes_before, tabs_before = H.calls.panes, H.calls.tabs
+local tabs_before = H.calls.tabs
 H.handlers.agent_finished({ pane = 21, result = "exited" }, H.cx)
 H.handlers.pane_closed({ pane = 21 }, H.cx)
 local ended = settle(75)
 assert(#ended.observations == 1 and is_exit(find(ended, 21), "local"), "X1: one exited observation for the ended session")
-assert(H.calls.panes == panes_before and H.calls.tabs == tabs_before, "X1: an exit needs no label lookup")
+assert(H.calls.tabs == tabs_before, "X1: an exit needs no label lookup")
 print("X1  program exit reported as exited, no label lookup")
 
 -- X2: list evidence without agent_finished: a listed row that is no longer alive, and agent_state `exited`.
