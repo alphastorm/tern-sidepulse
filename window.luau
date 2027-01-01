@@ -58,6 +58,7 @@ type Session = {
 	agent: string, -- "omp", "agy", or "acp" for any other agent in a Tern chat
 	state: string,
 	own: boolean, -- agy's own interface in a shell, which Tern does not list as an agent
+	old_alert: boolean?, -- own interface: something in its pane was already unseen before this turn
 }
 
 local S = {
@@ -315,19 +316,20 @@ end
 -- What agy's own interface is doing, or nil while its pane holds no session. Tern does not list an agy typed into a
 -- shell as an agent; it passes on what the program reports about itself (OSC 7501). Only a program that reports can
 -- rest while it runs, so a one-shot `agy update` or `agy -p`, busy until it exits, never becomes a session.
-local function own_state(info: any, known: boolean): string?
+local function own_state(info: any, before: Session?): string?
 	local status = if type(info.status) == "table" then str(info.status.state) else nil
-	if not known and info.busy ~= false and (status == nil or status == "idle") then
+	if before == nil and info.busy ~= false and (status == nil or status == "idle") then
 		return nil
 	end
 	if status ~= nil then
 		return status
 	end
-	-- Tern 1.0.8 and older say only that the program is mid-work, and that something in its pane is unseen.
+	-- Tern 1.0.8 and older say only that the program is mid-work, and that something in its pane is unseen. That is
+	-- an open approval, unless it was unseen before this turn: then it is an earlier turn's end.
 	if info.busy == false then
 		return "idle"
 	end
-	return if info.alert == true then "waiting_input" else "working"
+	return if info.alert == true and not (before ~= nil and before.old_alert) then "waiting_input" else "working"
 end
 
 -- Returns coverage ("complete" | "unknown") and the observation list. Everything read is named in SECURITY.md; labels
@@ -471,7 +473,7 @@ local function enumerate(cx: WindowCx): (string, { any })
 			if before ~= nil and not before.own then
 				before = nil -- another session, or agy's chat, was in this pane
 			end
-			local state = own_state(info, before ~= nil)
+			local state = own_state(info, before)
 			if state ~= nil then
 				seen[pane] = true
 				local host = shown_host(pane, nil)
@@ -480,6 +482,7 @@ local function enumerate(cx: WindowCx): (string, { any })
 						add_notice(pane, "done") -- Tern 1.0.8 and older do not say how a turn ended
 					end
 					observe(pane, host, "agy", state, true)
+					S.sessions[pane].old_alert = info.alert == true and (state == "idle" or (before ~= nil and before.old_alert == true))
 				end
 			end
 		end
