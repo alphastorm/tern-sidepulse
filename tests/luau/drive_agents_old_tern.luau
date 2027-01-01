@@ -82,4 +82,20 @@ H.world.agents = { { pane = 41, state = "idle", kind = "agent", program = "agyy"
 local asleep = pass()
 assert(asleep ~= nil and asleep.agent == "agy", "O3: nor does a sleeping chat need more than that name")
 print("O3  agy under an alias")
+
+-- O4: something still unseen from an earlier turn is not this turn's approval.
+start("agy", false)
+info.alert = true
+assert(pass().state == "idle", "O4: at rest, unseen")
+info.busy = true
+assert(pass().state == "working" and pass().state == "working", "O4: a turn that starts with an old alert is working")
+info.alert = false
+assert(pass().state == "working", "O4: looked at")
+info.alert = true
+assert(pass().state == "waiting_input" and pass().state == "waiting_input", "O4: one raised during the turn is waiting")
+info.busy = false
+assert(pass().state == "idle", "O4: finished, not looked at")
+info.busy = true
+assert(pass().state == "working", "O4: and the next turn is working again")
+print("O4  an old alert is not an approval")
 print("OK")
